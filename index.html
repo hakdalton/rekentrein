@@ -3029,40 +3029,118 @@ function volgendSein(){ for (const id of seinIdsVan(spel.g)){ const s = id*SIGSP
 /* =========================================================
    Geluid en spraak
    ========================================================= */
-let ac = null, master, motor, motorG, motorF, rol, rolG;
-function geluidAan(){
-  if (ac) { ac.resume(); return; }
-  try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch(e){ return; }
-  master = ac.createGain(); master.gain.value = prog.geluid ? 0.6 : 0; master.connect(ac.destination);
-  motor = ac.createOscillator(); motor.type = 'sawtooth'; motorF = ac.createBiquadFilter(); motorF.type = 'lowpass'; motorF.frequency.value = 500;
-  motorG = ac.createGain(); motorG.gain.value = 0; motor.connect(motorF).connect(motorG).connect(master); motor.start();
-  const buf = ac.createBuffer(1, ac.sampleRate*2, ac.sampleRate), d = buf.getChannelData(0); let l = 0;
-  for (let i=0;i<d.length;i++){ l = (l + 0.02*(Math.random()*2-1))/1.02; d[i] = l*3.5; }
-  rol = ac.createBufferSource(); rol.buffer = buf; rol.loop = true; rolG = ac.createGain(); rolG.gain.value = 0; const rf = ac.createBiquadFilter(); rf.type = 'lowpass'; rf.frequency.value = 900;
-  rol.connect(rf).connect(rolG).connect(master); rol.start();
+// Alles komt uit code, er worden geen geluidsbestanden geladen. Drie groepen: de trein zelf, de wereld buiten en het spel.
+let ac = null, master, proefKlok = null;   // proefKlok: alleen voor tests/geluid.js
+const GL = {};
+const gNu = () => proefKlok ?? ac.currentTime;
+const gBuf = (duur, fn, kan = 1, sr = 24000) => { const b = ac.createBuffer(kan, Math.round(duur*sr), sr); for (let k = 0; k < kan; k++) fn(b.getChannelData(k), sr, k); return b; };
+const gGain = (v = 0, ...naar) => { const g = ac.createGain(); g.gain.value = v; for (const n of naar) g.connect(n); return g; };
+const gFilt = (type, f, q, naar) => { const x = ac.createBiquadFilter(); x.type = type; x.frequency.value = f; x.Q.value = q; if (naar) x.connect(naar); return x; };
+const gZet = (p, v, tau = .15) => p.setTargetAtTime(v, gNu(), tau);
+function gBron(buf, naar, lus = true, t = gNu(), tempo = 1){ const n = ac.createBufferSource(); n.buffer = buf; n.loop = lus; n.playbackRate.value = tempo; n.connect(naar); n.start(t, lus ? Math.random()*buf.duration*.9 : 0); return n; }
+// naadloze ruis: het begin loopt over in wat na het einde kwam
+function gRuis(d, bruin){ const n = d.length, f = 6000, x = new Float32Array(n + f); let a = 0, b = 0, c = 0, l = 0;
+  for (let i = 0; i < n + f; i++){ const w = Math.random()*2 - 1; if (bruin){ l = (l + .03*w)/1.03; x[i] = l*4.5; } else { a = .99765*a + w*.099046; b = .963*b + w*.2965164; c = .57*c + w*1.0526913; x[i] = (a + b + c + w*.1848)*.16; } }
+  for (let i = 0; i < n; i++) d[i] = i < f ? x[i]*Math.sqrt(i/f) + x[n+i]*Math.sqrt(1 - i/f) : x[i]; }
+// geroezemoes: tien stemmen die door elkaar praten, zonder woorden
+function gStemmen(d, sr){ const n = d.length;
+  for (let k = 0; k < 10; k++){ const f0 = k%2 ? 105 + k*6 : 185 + k*9; let fase = 0, i = 0;
+    while (i < n){ const len = Math.floor(sr*(.11 + Math.random()*.17)), stil = Math.random() < .22, hoogte = f0*(.88 + Math.random()*.3), F1 = 320 + Math.random()*430, F2 = 950 + Math.random()*1250, r1 = Math.exp(-Math.PI*95/sr), r2 = Math.exp(-Math.PI*130/sr), c1 = 2*r1*Math.cos(6.2832*F1/sr), c2 = 2*r2*Math.cos(6.2832*F2/sr); let y1 = 0, y2 = 0, z1 = 0, z2 = 0;
+      if (!stil) for (let j = 0; j < len && i + j < n; j++){ fase += hoogte/sr; let p = 0; if (fase >= 1){ fase -= 1; p = 1; } p += (Math.random() - .5)*.05; const y = p + c1*y1 - r1*r1*y2; y2 = y1; y1 = y; const z = p + c2*z1 - r2*r2*z2; z2 = z1; z1 = z; d[i+j] += (y + z*.55)*Math.sin(Math.PI*j/len)*.012; }
+      i += len + (Math.random() < .12 ? Math.floor(sr*Math.random()*.9) : 0); } } }
+// een as over een las: doffe dreun met een korte metalen tik
+function gLas(d, sr, soort){ const t0 = .0012; for (let i = 0; i < d.length; i++){ const t = i/sr, aan = Math.min(1, t/t0), dreun = Math.sin(6.2832*(62*t + 1.6*(1 - Math.exp(-t*45))))*Math.exp(-t*24), hout = Math.sin(6.2832*(215 + soort*22)*t)*Math.exp(-t*42), ring = (Math.sin(6.2832*(740 + soort*70)*t) + .6*Math.sin(6.2832*(1580 + soort*95)*t) + .35*Math.sin(6.2832*2730*t))*Math.exp(-t*70); d[i] = aan*(.75*dreun + .5*hout + .17*ring + (Math.random()*2 - 1)*.42*Math.exp(-t*110)); } }
+function gGalm(d, sr, k, duur){ let l = 0; for (let i = 0; i < d.length; i++){ const t = i/sr, w = Math.random()*2 - 1, dof = Math.min(.9, .25 + t/duur*.6); l = l*dof + w*(1 - dof); d[i] = l*Math.exp(-5.5*t/duur)*(i < sr*.012 ? i/(sr*.012) : 1); } }
+
+function geluidAan(proef){
+  if (ac && !proef){ if (ac.state !== 'running') ac.resume(); return; }
+  try { ac = proef || new (window.AudioContext || window.webkitAudioContext)(); } catch(e){ return; }
+  for (const k in GL) delete GL[k];
+  const rem = ac.createDynamicsCompressor(); rem.threshold.value = -14; rem.knee.value = 10; rem.ratio.value = 6; rem.attack.value = .004; rem.release.value = .22; rem.connect(ac.destination);
+  master = gGain(prog.geluid ? VOLUME : 0, rem);
+  GL.duur = LICHT ? 1.1 : 2.2; const galm = ac.createConvolver(); galm.buffer = gBuf(GL.duur, (d, sr, k) => gGalm(d, sr, k, GL.duur), 2, ac.sampleRate); galm.connect(master);
+  GL.trein = gGain(1, gFilt('highpass', 55, .6, master)); GL.wereld = gGain(1, master); GL.spel = gGain(1, master);
+  GL.treinF = gFilt('lowpass', 9000, .4, GL.trein); GL.wereldF = gFilt('lowpass', 9000, .4, GL.wereld);
+  GL.treinG = gGain(0, galm); GL.treinF.connect(GL.treinG); GL.wereldG = gGain(.2, galm); GL.wereldF.connect(GL.wereldG); GL.spelG = gGain(.12, galm); GL.spel.connect(GL.spelG);
+  GL.roze = gBuf(5.3, (d) => gRuis(d, false), 2); GL.bruin = gBuf(4.1, (d) => gRuis(d, true)); GL.las = [0,1,2].map(i => gBuf(.22, (d, sr) => gLas(d, sr, i)));
+  // rijden: dreunen, rollen, zingen van de rails, wind
+  const laag = (buf, type, f, q, naar = GL.treinF) => { const g = gGain(0, naar), x = gFilt(type, f, q, g); gBron(buf, x); return {g:g.gain, f:x.frequency}; };
+  GL.dreun = laag(GL.bruin, 'lowpass', 190, .5); GL.rol = laag(GL.roze, 'bandpass', 480, .55); GL.sis = laag(GL.roze, 'highpass', 2400, .4); GL.wind = laag(GL.roze, 'bandpass', 260, .9); GL.lucht = laag(GL.roze, 'bandpass', 330, .8); GL.rem = laag(GL.roze, 'bandpass', 900, 1.1);
+  GL.piepA = laag(GL.roze, 'bandpass', 2150, 45); GL.piepB = laag(GL.roze, 'bandpass', 3280, 60); GL.brug = laag(GL.roze, 'bandpass', 205, 3);
+  // motoren: twee stemmen per trein, de derde is het tandwiel
+  const golf = a => ac.createPeriodicWave(new Float32Array(a.length + 1), new Float32Array([0, ...a])); GL.motF = gFilt('lowpass', 2600, .5, GL.treinF);
+  const stem = (g, type) => { const o = ac.createOscillator(), v = gGain(0, GL.motF); if (g) o.setPeriodicWave(g); else o.type = type; o.frequency.value = 100; o.connect(v); o.start(gNu()); return {g:v.gain, f:o.frequency}; };
+  GL.motA = stem(golf([1,.55,.42,.2,.26,.12,.14,.06,.08])); GL.motB = stem(golf([1,.3,.5,.12,.2,.05,.1])); GL.tand = stem(null, 'triangle'); GL.brom = stem(golf([.5,1,.15,.5,.05,.25]));
+  // station en natuur
+  GL.stemmen = laag(gBuf(LICHT ? 7 : 11, gStemmen, 1, 16000), 'bandpass', 900, .35, GL.wereldF); GL.buiten = laag(GL.roze, 'lowpass', 520, .4, GL.wereldF);
+  GL.tegen = laag(GL.roze, 'bandpass', 700, .5, GL.wereldF); GL.tegenL = laag(GL.bruin, 'lowpass', 160, .5, GL.wereldF);
+  GL.acc = 0; GL.deur = spel.deurDoel || 0; GL.deurO = spel.deurOpen || 0; GL.hendel = spel.hendel; GL.vogel = gNu() + 2; GL.v = 0; GL.tijd = gNu();
 }
+const VOLUME = .75;
+// één tik, sis of bons met een eigen verloop: [tijd, sterkte], ...
+function gStoot(buf, type, f, q, verloop, naar, t = gNu(), f2){ const g = gGain(0, naar), x = gFilt(type, f, q, g), n = gBron(buf, x, true, t); g.gain.setValueAtTime(0.0001, t); for (const [dt, v] of verloop) g.gain.linearRampToValueAtTime(v, t + dt); if (f2){ x.frequency.setValueAtTime(f, t); x.frequency.linearRampToValueAtTime(f2, t + verloop[verloop.length-1][0]); } n.stop(t + verloop[verloop.length-1][0] + .05); }
+// klok, bel of toets: deeltonen die elk op hun eigen tempo wegsterven
+function gKlok(f, delen, vol, naar, wanneer = 0){ if (!ac) return; const t = gNu() + wanneer; for (const [r, a, duur] of delen){ const o = ac.createOscillator(), g = gGain(0, naar); o.frequency.value = f*r; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol*a, t + .004); g.gain.exponentialRampToValueAtTime(.0001, t + duur); o.connect(g); o.start(t); o.stop(t + duur + .05); } }
+function lasKlap(v, vol){ const t = gNu(), n = Math.max(2.2, v), ver = spel.beeld === 'cabine' ? .4 : .8; for (const [m, k] of [[0,1],[2.5,.86],[19,ver],[21.5,ver*.85],[26.4,ver*.6],[28.9,ver*.5]]) gBron(GL.las[R(0,2)], gGain(vol*k*(.85 + Math.random()*.3), GL.treinF), false, t + m/n, .92 + Math.random()*.16); }
+function deurPieper(){ const t = gNu(); for (let i = 0; i < 9; i++){ const o = ac.createOscillator(), g = gGain(0, GL.treinF); o.type = 'square'; o.frequency.value = 1960; const x = gFilt('bandpass', 1960, 3, g); o.connect(x); g.gain.setValueAtTime(0, t + i*.13); g.gain.linearRampToValueAtTime(.05, t + i*.13 + .005); g.gain.setValueAtTime(.05, t + i*.13 + .06); g.gain.linearRampToValueAtTime(0, t + i*.13 + .068); o.start(t + i*.13); o.stop(t + i*.13 + .08); } }
+function deurKlank(open){ const t = gNu(), n = GL.treinF; if (!open) deurPieper();
+  gStoot(GL.roze, 'highpass', open ? 1900 : 2600, .5, [[.03,open ? .5 : .3],[.18,.2],[.5,0]], n, t); gStoot(GL.roze, 'bandpass', 560, 1.4, [[.12,.32],[1,.28],[1.2,0]], n, t, open ? 760 : 430);
+  gBron(GL.las[1], gGain(open ? .4 : .75, n), false, t + 1.2, open ? 1.25 : .82); if (!open) gBron(GL.las[2], gGain(.4, n), false, t + 1.27, 1.1); }
+const zucht = (vol, wanneer = 0) => gStoot(GL.roze, 'highpass', 1500, .5, [[.02,vol],[.25,vol*.55],[1.1,0]], GL.treinF, gNu() + wanneer, 3200);   // lucht uit de remmen
+// luchthoorn: twee tonen na elkaar, elk met veel boventonen, een aanloopje en wat adem
+function toeter(vol = .3, ver = false){ if (!ac) return; const t = gNu(), naar = ver ? GL.wereldF : GL.wereld;
+  if (!GL.hoorn){ const a = [0]; for (let h = 1; h <= 26; h++) a.push(Math.exp(-(((h*330 - 1150)/900)**2))*1 + .5/h); GL.hoorn = ac.createPeriodicWave(new Float32Array(a.length), new Float32Array(a)); }
+  for (const [f, s, duur] of [[370,0,.62],[311,.56,.95]]) { const g = gGain(0, naar), g2 = gGain(1, GL.wereldG), x = gFilt('lowpass', 700, .7, g), b = t + s; g.connect(g2);
+    x.frequency.setValueAtTime(700, b); x.frequency.linearRampToValueAtTime(4200, b + .07); g.gain.setValueAtTime(0, b); g.gain.linearRampToValueAtTime(vol*.55, b + .035); g.gain.linearRampToValueAtTime(vol*.5, b + duur - .1); g.gain.linearRampToValueAtTime(0, b + duur);
+    for (const [r, a] of [[1,.5],[1.0045,.4],[.5,.12]]){ const o = ac.createOscillator(), k = gGain(a, x); o.setPeriodicWave(GL.hoorn); const w = f*r, d0 = ver ? 1.09 : 1; o.frequency.setValueAtTime(w*.95*d0, b); o.frequency.linearRampToValueAtTime(w*d0, b + .06); if (ver) o.frequency.linearRampToValueAtTime(w*1.05, b + duur); o.connect(k); o.start(b); o.stop(b + duur + .05); }
+    gStoot(GL.roze, 'bandpass', 1500, .8, [[.03,vol*.35],[duur - .1,vol*.16],[duur,0]], naar, b); } }
+const KLOK = [[1,1,1.5],[2,.38,1],[3.01,.16,.6],[4.17,.09,.35],[.5,.18,1.2]], TOETS = [[1,1,.5],[3.93,.28,.14],[9.2,.08,.05]], BEL = [[1,1,.42],[1.51,.5,.3],[2.67,.45,.2],[3.9,.2,.12]];
+function gong(){ if (ac) [659.3, 523.3, 392].forEach((f, i) => gKlok(f, KLOK, .15, GL.spel, i*.42)); }
+function goedGeluid(){ if (!ac) return; const h = 2**([0,2,4,5,7,9,11,12][Math.min(7, Math.max(0, (spel.reeks || 1) - 1))]/12); [523.3, 659.3, 784, 1046.5].forEach((f, i) => gKlok(f*h, TOETS, .24, GL.spel, i*.085)); }   // elke som in de reeks klinkt een stapje hoger
+function zachtGeluid(){ gKlokV([[330,0],[294,.16]], .17); }
+const gKlokV = (L, vol) => { if (ac) for (const [f, w] of L) gKlok(f, [[1,1,.4],[2,.15,.2]], vol*1.4, GL.spel, w); };
+const toetsTik = () => { if (ac) gKlok(1250, [[1,1,.035],[2.4,.4,.02]], .06, GL.spel); };
+const atbBel = (vol = .2) => { if (ac) gKlok(1180, [[1,1,.5],[2.76,.4,.25],[5.4,.15,.1]], vol, GL.spel); };
+function fluit(){ if (!ac) return; const t = gNu(); for (const [s, duur] of [[0,.22],[.3,.75]]){ const b = t + s, g = gGain(0, GL.wereld), tr = gGain(.35, g.gain), l = ac.createOscillator(); g.connect(gGain(.5, GL.wereldG));   // erwtenfluit: de erwt laat de toon trillen
+    g.gain.setValueAtTime(0, b); g.gain.linearRampToValueAtTime(.075, b + .02); g.gain.setValueAtTime(.075, b + duur - .05); g.gain.linearRampToValueAtTime(0, b + duur); l.frequency.value = 31; tr.gain.setValueAtTime(0, b); tr.gain.linearRampToValueAtTime(.045, b + .03); tr.gain.setValueAtTime(.045, b + duur - .06); tr.gain.linearRampToValueAtTime(0, b + duur - .02); l.connect(tr); l.start(b); l.stop(b + duur + .02);
+    for (const f of [2620, 2745]){ const o = ac.createOscillator(), m = gGain(38, o.frequency); o.frequency.setValueAtTime(f*.94, b); o.frequency.linearRampToValueAtTime(f, b + .04); l.connect(m); o.connect(g); o.start(b); o.stop(b + duur + .02); }
+    gStoot(GL.roze, 'bandpass', 2700, 4, [[.02,.16],[duur - .05,.12],[duur,0]], GL.wereld, b); } }
+function vogel(){ const t = gNu(), hoog = 2600 + Math.random()*1900, n = R(2,6), vol = .012 + Math.random()*.02, p = ac.createStereoPanner ? ac.createStereoPanner() : gGain(1); if (p.pan) p.pan.value = Math.random()*1.6 - .8; p.connect(GL.wereldF);
+  for (let i = 0; i < n; i++){ const b = t + i*(.11 + Math.random()*.05), o = ac.createOscillator(), g = gGain(0, p), op = Math.random() < .5 ? 1.22 : .8; o.frequency.setValueAtTime(hoog, b); o.frequency.exponentialRampToValueAtTime(hoog*op, b + .075); g.gain.setValueAtTime(0, b); g.gain.linearRampToValueAtTime(vol, b + .015); g.gain.linearRampToValueAtTime(0, b + .085); o.connect(g); o.start(b); o.stop(b + .1); } }
+// wat de motoren zingen bij deze snelheid: [toon, tweede toon, tandwiel, sterkte]
+function motorToon(type, k){ const fe = k*1.12 + 2;
+  if (type === 'virm') return [k < 13 ? 330 : k < 27 ? fe*15 : k < 44 ? fe*9 : k < 70 ? fe*5 : k < 112 ? fe*3 : fe*2, 0, 1];   // omvormer die steeds een stap terugschakelt
+  if (type === 'sng') return [k < 7 ? 620 : k < 15 ? 700 : 560 + k*5.2, 1.5, .8];
+  if (type === 'e320') return [k < 10 ? 480 : 340 + k*2.4, 1.005, .75];
+  return [92 + k*2.6, 2.01, 1.1]; }   // Koploper: brommende gelijkstroommotor
 function geluidUpdate(){
-  if (!ac) return; const t = ac.currentTime, v = spel.v;
-  motor.frequency.setTargetAtTime(55 + v*11, t, 0.2); motorF.frequency.setTargetAtTime(300 + v*25, t, 0.2);
-  motorG.gain.setTargetAtTime(v > 0.3 ? 0.035 + Math.min(0.04, Math.abs(spel.versn)*0.03) : 0, t, 0.3);
-  rolG.gain.setTargetAtTime(Math.min(0.45, v/38*0.45), t, 0.3);
+  if (!ac) return; const nu = gNu(), dt = Math.min(.25, nu - GL.tijd); GL.tijd = nu; const rijdt = spel.modus === 'rijden' || spel.modus === 'aangekomen', v = rijdt ? spel.v : 0, k = v*3.6, x = Math.min(1.4, v/38.9), binnen = spel.beeld === 'cabine' && rijdt && !spel.vasteCam, type = trein.type;
+  if (dt > 0){ GL.acc += (clamp((v - GL.v)/dt, -3, 3) - GL.acc)*Math.min(1, dt*3.5); GL.v = v; }
+  const trek = clamp(Math.abs(GL.acc), 0, 1.1)*(v > .15 ? 1 : 0), remt = clamp(-GL.acc, 0, 1.6), dSt = nabijStation(spel.s), soort = REIS && dSt < 260 ? kapSoort(stationBij(spel.s)) : '', hal = soort === 'tunnel' ? 1 : soort && soort !== 'modern' ? .45 : 0, c = REIS ? Math.floor(spel.s/CH) : 0, m = spel.s - c*CH, brug = REIS && m > 15 && m < 185 && brugIn(c) ? 1 : 0, praat = 'speechSynthesis' in window && speechSynthesis.speaking ? .42 : 1, golfje = 1 + .1*Math.sin(nu*.83) + .07*Math.sin(nu*2.1 + 1);
+  gZet(GL.trein.gain, (binnen ? .85 : 1)*praat, .12); gZet(GL.wereld.gain, praat, .12); gZet(GL.treinF.frequency, binnen ? 2600 : 11000, .1); gZet(GL.wereldF.frequency, binnen ? 1500 : 12000, .1); gZet(GL.treinG.gain, .03 + hal*.5 + brug*.12, .4); gZet(GL.wereldG.gain, .12 + hal*.4, .4);
+  gZet(GL.dreun.g, .24*Math.pow(x, .75)*golfje*(1 + brug*.5)); gZet(GL.rol.g, .6*Math.pow(x, 1.05)*golfje); gZet(GL.rol.f, 380 + v*15); gZet(GL.sis.g, .15*Math.pow(x, 1.7)); gZet(GL.wind.g, .3*x*x*(1 + .25*Math.sin(nu*1.37)), .3); gZet(GL.wind.f, 230 + v*5); gZet(GL.brug.g, brug*1.7*Math.min(1, x*1.4), .12);
+  gZet(GL.lucht.g, rijdt ? .1 : .05, .5); gZet(GL.brom.f, 50, .1); gZet(GL.brom.g, rijdt ? .012 + trek*.012 : .006, .3);
+  const [f, r, sterk] = motorToon(type, k), wis = GL.stap && Math.abs(f - GL.stap) > 45; GL.stap = f; gZet(GL.motA.f, f, wis ? .012 : .05); gZet(GL.motB.f, f*(r || 1.004), wis ? .012 : .05); gZet(GL.tand.f, 60 + v*(type === 'e320' ? 11 : 21), .06);
+  const mg = trek*sterk*(k > 120 ? .7 : 1)*(binnen ? 1.15 : 1); gZet(GL.motA.g, mg*.06, .12); gZet(GL.motB.g, mg*.03, .12); gZet(GL.tand.g, Math.min(1, v/12)*(.006 + trek*.014), .2);
+  // remmen: schuren, vlak voor stilstand zachtjes piepen, dan een zucht
+  gZet(GL.rem.g, remt*Math.min(1, v/9)*.3, .2); const piept = remt > .25 && v > .25 && v < 5.5 ? Math.sin(Math.PI*v/5.7) : 0; gZet(GL.piepA.g, piept*.8, .12); gZet(GL.piepA.f, 2050 + v*28, .1); gZet(GL.piepB.g, piept*.5, .12);
+  if (rijdt && GL.reed && v < .06){ GL.reed = false; zucht(.42); } else if (v > 1.5){ if (GL.stond){ GL.stond = false; } GL.reed = true; } if (rijdt && v < .06) GL.stond = true; else if (GL.stond && v > .06 && v <= 1.5){ GL.stond = false; zucht(.2); }
+  // lassen in het spoor; bij een station ook wissels
+  const blok = Math.floor(spel.s/26.5); if (blok !== GL.blok){ const los = ((blok*7919)%97 + 97)%97, bijW = dSt > 150 && dSt < 620; if (GL.blok !== undefined && rijdt && v > 1.2 && (bijW || los < 72)) lasKlap(v, Math.min(.8, .34 + v/75)*(bijW && los%3 === 0 ? 1.45 : 1)*(brug ? 1.25 : 1)); GL.blok = blok; }
+  // deuren, hendel, bellen in de cabine
+  const D = spel.deurDoel || 0; if (D !== GL.deur){ if (rijdt) deurKlank(D === 1); GL.deur = D; } if (spel.hendel !== GL.hendel){ if (rijdt && nu - (GL.tikT || -1) > .07){ GL.tikT = nu; gKlok(210, [[1,1,.05],[6.1,.5,.02]], .11, GL.spel); } GL.hendel = spel.hendel; }
+  const mag = spel.mach && spel.mach.fase === 'rijden' ? spel.mach.mag : 0; if (mag !== GL.mag){ if (mag && GL.mag) atbBel(.17); GL.mag = mag; }
+  // perron en natuur
+  gZet(GL.stemmen.g, hal ? .5*clamp(1.25 - dSt/170, 0, 1) : .34*clamp(1.1 - dSt/130, 0, 1), .5); const stil = clamp(1 - v/14, 0, 1); gZet(GL.buiten.g, .1 + .06*stil, .5);
+  if (nu > GL.vogel){ GL.vogel = nu + 1.2 + Math.random()*4.5; if (U.nacht.value < .3 && soort !== 'tunnel' && stil > .15) vogel(); }
+  // tegenligger: aanzwellen, een klap lucht en de assen erachteraan
+  const T = spel.tegenTrein, d = T ? T.s - spel.s : 999, bij = d > 0 ? Math.exp(-d/75) : d > -100 ? 1 : Math.exp((d + 100)/35); gZet(GL.tegen.g, T ? bij*1.3 : 0, .06); gZet(GL.tegen.f, d > 0 ? 1050 : 620, .15); gZet(GL.tegenL.g, T ? bij*.8 : 0, .06);
+  if (T && d < 6 && !T.klap){ T.klap = true; gStoot(GL.bruin, 'lowpass', 240, .6, [[.03,1.5],[.28,0]], GL.wereldF); } if (T && d < 0 && d > -95){ const a = Math.floor(-d/9.5); if (a !== T.as){ T.as = a; gBron(GL.las[a%3], gGain(.42, GL.wereldF), false, nu, 1.12); } }
 }
-function piep(freq, dur, type='sine', vol=0.25, wanneer=0){
-  if (!ac) return; const t = ac.currentTime + wanneer, o = ac.createOscillator(), g = ac.createGain();
-  o.type = type; o.frequency.value = freq; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t+0.01); g.gain.exponentialRampToValueAtTime(0.001, t+dur);
-  o.connect(g).connect(master); o.start(t); o.stop(t+dur+0.05);
-}
-function klak(vol){ if (!ac) return; const t = ac.currentTime, n = ac.createBufferSource(), b = ac.createBuffer(1, 2400, ac.sampleRate), d = b.getChannelData(0);
-  for (let i=0;i<d.length;i++) d[i] = (Math.random()*2-1)*Math.exp(-i/350); n.buffer = b; const f = ac.createBiquadFilter(); f.type='bandpass'; f.frequency.value = 1400; const g = ac.createGain(); g.gain.value = vol;
-  n.connect(f).connect(g).connect(master); n.start(t); }
-function toeter(vol = 0.22){ if (!ac) return; const t = ac.currentTime;
-  for (const [f, start, dur] of [[370,0,0.55],[311,0.6,0.7]]){ const o = ac.createOscillator(), o2 = ac.createOscillator(), g = ac.createGain(), lp = ac.createBiquadFilter();
-    o.type = o2.type = 'sawtooth'; o.frequency.value = f; o2.frequency.value = f*1.5; lp.type = 'lowpass'; lp.frequency.value = 2200;
-    g.gain.setValueAtTime(0, t+start); g.gain.linearRampToValueAtTime(vol, t+start+0.04); g.gain.setValueAtTime(vol, t+start+dur-0.08); g.gain.linearRampToValueAtTime(0, t+start+dur);
-    o.connect(lp); o2.connect(lp); lp.connect(g).connect(master); o.start(t+start); o2.start(t+start); o.stop(t+start+dur+0.05); o2.stop(t+start+dur+0.05); } }
-function gong(){ [659, 523, 392].forEach((f,i) => piep(f, 1.1, 'sine', 0.22, i*0.45)); }
-function goedGeluid(){ [523, 659, 784].forEach((f,i) => piep(f, 0.35, 'triangle', 0.2, i*0.09)); }
-function zachtGeluid(){ piep(392, 0.3, 'triangle', 0.15); piep(330, 0.4, 'triangle', 0.15, 0.15); }
+const stationBij = s => { let b = 0; REIS.S.forEach((S, i) => { if (Math.abs(S - s) < Math.abs(REIS.S[b] - s)) b = i; }); return stopNaam(b); };
+function overwegBel(d, v){ if (!ac) return; gKlok(d > 0 ? 1010*(1 + v/343) : 1010*(1 - v/343), BEL, .3*clamp(1.15 - Math.abs(d)/230, .04, 1), GL.wereldF); }
+if (document.addEventListener) document.addEventListener('visibilitychange', () => { if (!ac || proefKlok !== null) return; if (document.hidden) ac.suspend(); else ac.resume(); });
+addEventListener('pointerdown', () => { if (ac && proefKlok === null && ac.state !== 'running' && !document.hidden) ac.resume(); }, {passive:true});
 let stem = null;
 function kiesStem(){ const v = speechSynthesis.getVoices(); stem = v.find(x => /nl[-_]NL/i.test(x.lang) && /Xander|Claire|Ellen|Google/i.test(x.name)) || v.find(x => /^nl/i.test(x.lang)) || null; }
 if ('speechSynthesis' in window){ kiesStem(); speechSynthesis.onvoiceschanged = kiesStem; }
@@ -3324,11 +3402,10 @@ function machStart(){
   actie('Wacht op het vertreksein', true);
 }
 function actie(tekst, wacht){ const k = $('kActie'); k.hidden = !tekst; if (tekst){ k.textContent = tekst; k.classList.toggle('wacht', !!wacht); } }
-function fluit(){ if (!ac) return; for (const w of [0, .28]) piep(2350, .24, 'sine', .16, w); }
 function doeActie(){
   const m = spel.mach; if (!DIENST || spel.modus !== 'rijden' || !m) return;
   if (m.fase === 'deuren'){ if (!m.vertrek){ m.tevroeg++; melding('Wacht op de fluit van de conducteur'); return; }
-    m.fase = 'rijden'; spel.deurDoel = 0; for (let i = 0; i < 4; i++) piep(1050, .12, 'square', .05, i*.22); actie(''); melding('Deuren dicht. Geef gas!'); }
+    m.fase = 'rijden'; spel.deurDoel = 0; actie(''); melding('Deuren dicht. Geef gas!'); }
   else if (m.fase === 'stil') machAankomst();
 }
 function toeterDruk(){ toeter(); const m = spel.mach; if (DIENST && m && m.toet === null){ const d = DIENST.delen[spel.g].toeter - spel.s; if (d < 270 && d > 5){ m.toet = true; melding('Goed getoeterd!'); } } }
@@ -3344,7 +3421,7 @@ function rijMachinist(dt){
   let doel = spel.hendel/3.6, rem = RK;
   // ATB: eerst een bel, daarna remt hij zelf
   const hard = spel.v*3.6 > mag + 4;
-  if (hard){ m.hardT += dt; if (Math.floor(m.hardT*2.5) !== m.belT){ m.belT = Math.floor(m.hardT*2.5); piep(1480, .16, 'square', .06); } if (m.hardT > NV().gratie && !m.atb){ m.atb = true; m.teHard++; melding(`Te hard! Je mag ${m.mag}. De trein remt zelf`); } } else if (!m.atb || spel.v*3.6 <= Math.max(1, mag - 18)){ if (m.atb && spel.hendel > m.mag) spel.hendel = m.mag; m.atb = false; m.hardT = 0; }
+  if (hard){ m.hardT += dt; if (Math.floor(m.hardT*2.5) !== m.belT){ m.belT = Math.floor(m.hardT*2.5); atbBel(.2); } if (m.hardT > NV().gratie && !m.atb){ m.atb = true; m.teHard++; melding(`Te hard! Je mag ${m.mag}. De trein remt zelf`); } } else if (!m.atb || spel.v*3.6 <= Math.max(1, mag - 18)){ if (m.atb && spel.hendel > m.mag) spel.hendel = m.mag; m.atb = false; m.hardT = 0; }
   $('mach').classList.toggle('hard', hard || m.atb); if (m.atb){ doel = Math.min(doel, Math.max(0, mag - 20)/3.6); rem = RK*1.15; }   // de ATB remt flink door, dat kost tijd
   if (niv() === 0){ const hR = D.rood && seinIs(D.rood) === 'rood' ? Math.sqrt(Math.max(0, 2*RK*(D.rood*SIGSP - 14 - s0))) : 1e3, hB = Math.sqrt(Math.max(0, 2*RK*(dB + 6)));   // alleen als je zelf niet remt
     if (hR < doel){ if (doel > hR + 3 && spel.v > 2) m.hulpR = true; doel = hR; } if (hB < doel){ if (doel > hB + 3 && spel.v > 2) m.hulpB = true; doel = hB; } }   // leerling: de trein helpt mee met stoppen
@@ -3359,7 +3436,6 @@ function rijMachinist(dt){
   if (m.fase === 'rijden' && !m.nood && dB < 200 && spel.v > Math.sqrt(2*RK*1.5*Math.max(0, dB + 28)) + .2){ m.nood = true; melding(dB > 0 ? 'Te laat geremd! De trein remt vanzelf' : 'Te ver! De trein stopt vanzelf'); }
   if (m.fase === 'rijden' && spel.v < .05 && spel.hendel === 0 || m.fase === 'rijden' && spel.v < .05 && (m.nood || Math.abs(dB) < 8)){ const d = D.B - s1; if (Math.abs(d) < 60 || m.nood && d < 60){ m.fase = 'stil'; m.afw = d; spel.v = 0; spel.hendel = 0; actie('Deuren open'); } else if ((m.hintT -= dt) < 0){ m.hintT = 5; const dr = D.rood && seinIs(D.rood) === 'rood' ? D.rood*SIGSP - s1 : 1e9; melding(dr < d ? (dr < (es ? 500 : 220) ? 'Wacht op groen' : `Rijd door tot het sein: nog ${Math.round(dr/10)*10} m`) : d < 700 ? `Nog ${Math.round(d/10)*10} m naar voren` : 'Geef gas: druk op Harder ▲'); } }
   else if (m.fase === 'stil' && spel.hendel > 0){ m.fase = 'rijden'; actie(''); }
-  const blok = Math.floor(spel.s/26.5); if (blok !== spel.klikS){ spel.klikS = blok; if (spel.v > 2){ const vol = Math.min(.5, spel.v/40); klak(vol); setTimeout(() => klak(vol*.8), Math.min(400, 2600/Math.max(1, spel.v))); } }
 }
 const afst = d => d >= 1000 ? (d/1000).toFixed(1).replace('.', ',') + ' km' : Math.max(0, Math.round(d/10)*10) + ' m';
 function machScherm(){   // de strook boven in beeld
@@ -3679,7 +3755,6 @@ function update(dt){
     spel.s += spel.v*dt;
     if (ns && spel.s > ns.s - 16) { spel.s = ns.s - 16; spel.v = 0; }
     if (dS < 0.4 && spel.v < 0.6){ spel.s = REIS.S[spel.g+1]; aankomst(); }
-    const blok = Math.floor(spel.s/26.5); if (blok !== spel.klikS){ spel.klikS = blok; if (spel.v > 2){ const vol = Math.min(0.5, spel.v/40); klak(vol); setTimeout(() => klak(vol*0.8), Math.min(400, 2600/Math.max(1,spel.v))); } }
   }
   spel.versn = (spel.v - vOud)/Math.max(dt, 1e-3);
   // deuren
@@ -3697,7 +3772,7 @@ function update(dt){
     if (!spel.tegenTrein && spel.tegenTijd < 0 && nabijStation(spel.s + 900) > 400){ spel.tegenTrein = {e: maakTreinstel(kies(['icm','virm','sng']), 4200 + R(10,99), false), s: spel.s + 1300, gezien:false}; }
   }
   if (spel.tegenTrein){ const t = spel.tegenTrein; t.s -= 34*dt; plaatsEenheid(t.e, t.s, -1, SPOOR2); for (const w of t.e.wielen) w.rotation.x += 34*dt/0.46;
-    if (!t.gezien && t.s - spel.s < 260){ t.gezien = true; toeter(0.12); }
+    if (!t.gezien && t.s - spel.s < 260){ t.gezien = true; toeter(.2, true); }
     if (t.s < spel.s - 140 || spel.modus !== 'rijden'){ ruimTreinstel(t.e); spel.tegenTrein = null; spel.tegenTijd = 50 + Math.random()*60; } }
   // seinen knipperen, overwegen, molens
   for (const [id, sm] of seinMeshes){ const st = seinIs(id); const knip = st === 'vraag' && Math.floor(spel.t*2.5)%2 === 0;
@@ -3708,8 +3783,8 @@ function update(dt){
   for (const o of overwegen){ const actief = spel.s > o.s - 460 && spel.s - 85 < o.s + 15; o.hoek += clamp((actief ? 1 : 0) - o.hoek, -dt*0.6, dt*0.6);
     for (const b of o.bomen) b.boom.rotation.x = -b.richt*(1 - o.hoek)*1.45;
     const aan = actief && Math.floor(spel.t*2)%2; o.lampen.forEach((l,i) => l.material.color.set(actief && (i%2 === aan) ? 0xff2a1a : 0x3a1614));
-    if (actief && Math.abs(o.s - spel.s) < 260) bel = true; }
-  if (bel && ac && Math.floor(spel.t*2.4) !== spel.belTik){ spel.belTik = Math.floor(spel.t*2.4); piep(1250, 0.25, 'square', 0.05); }
+    if (actief && Math.abs(o.s - spel.s) < 260) bel = o; }
+  if (bel && ac && Math.floor(spel.t*2.4) !== spel.belTik){ spel.belTik = Math.floor(spel.t*2.4); overwegBel(bel.s - spel.s, spel.v); }
   for (const st of stukken.values()) for (const a of st.anim) a.obj.rotation[a.as] += a.snelheid*dt;
   camUpdate(dt);
   { const w = innerWidth, h = innerHeight, op = w >= 1000 && h > 480 && spel.beeld !== 'cabine' && spel.modus === 'rijden' && !$('vraag').hidden ? 1 : 0, o = spel.schuif = (spel.schuif || 0) + (op - (spel.schuif || 0))*Math.min(1, dt*4);   // buitencamera: trein naast het sompaneel
@@ -3811,9 +3886,9 @@ $('kHulp').onclick = toonHulp; $('kStap').onclick = volgendeStap;
 $('kInstap').onclick = () => { geluidAan(); zetTreinOp(prog.reis.g || 0); camKlaar = false; vertrek(); };
 $('aVerder').onclick = () => { geluidAan(); if (spel.g + 1 >= nStops()){ naarStart(); return; } spel.g++; spel.segGoed = 0; seinIdsVan(spel.g).forEach(id => zetSein(id,'wacht')); vertrek(); };
 $('aStop').onclick = naarStart; $('kMenu').onclick = () => zetPauze(true); $('kVerder').onclick = () => zetPauze(false); $('kStoppen').onclick = () => { zetPauze(false); naarStart(); };
-function zetPauze(aan){ if (aan && spel.modus !== 'rijden'){ if (spel.modus === 'aangekomen') naarStart(); return; } spel.pauze = aan; $('pauze').hidden = !aan; if (aan){ $('pTekst').textContent = `Je bent onderweg naar ${stopNaam(spel.g + 1)}.`; $('kVerder').focus(); if ('speechSynthesis' in window) speechSynthesis.cancel(); } else laatst = performance.now(); if (master) master.gain.value = aan ? 0 : prog.geluid ? 0.6 : 0; }
-$('kGeluid').onclick = () => { prog.geluid = !prog.geluid; bewaar(); $('kGeluid').setAttribute('aria-pressed', prog.geluid); if (master) master.gain.value = prog.geluid ? 0.6 : 0; if (!prog.geluid && 'speechSynthesis' in window) speechSynthesis.cancel(); };
-$('kLees').onclick = leesVoor; $('kVoorlees').onclick = () => { prog.voorlees = !prog.voorlees; bewaar(); $('kVoorlees').setAttribute('aria-pressed', prog.voorlees); };
+function zetPauze(aan){ if (aan && spel.modus !== 'rijden'){ if (spel.modus === 'aangekomen') naarStart(); return; } spel.pauze = aan; $('pauze').hidden = !aan; if (aan){ $('pTekst').textContent = `Je bent onderweg naar ${stopNaam(spel.g + 1)}.`; $('kVerder').focus(); if ('speechSynthesis' in window) speechSynthesis.cancel(); } else laatst = performance.now(); if (master) master.gain.value = aan ? 0 : prog.geluid ? VOLUME : 0; }
+$('kGeluid').onclick = () => { prog.geluid = !prog.geluid; bewaar(); $('kGeluid').setAttribute('aria-pressed', prog.geluid); if (master) master.gain.value = prog.geluid ? VOLUME : 0; if (!prog.geluid && 'speechSynthesis' in window) speechSynthesis.cancel(); };
+$('pad').addEventListener('pointerdown', e => { if (e.target.closest('button')) toetsTik(); }); $('kLees').onclick = leesVoor; $('kVoorlees').onclick = () => { prog.voorlees = !prog.voorlees; bewaar(); $('kVoorlees').setAttribute('aria-pressed', prog.voorlees); };
 $('kGeluid').setAttribute('aria-pressed', prog.geluid); $('kVoorlees').setAttribute('aria-pressed', prog.voorlees); $('kBeeldTxt').textContent = BEELDNAAM[spel.beeld];
 
 // start
@@ -3826,7 +3901,7 @@ await testBag();
   if (!kiesReis(van, naar, r.soort || (r.ic === false ? 'spr' : 'ic'), r.g || 0, r.trein)) kiesReis(NET.opNaam.get('den haag centraal'), NET.opNaam.get('amersfoort centraal'), 'ic'); }
 zetStartKnoppen(); spel.modus = 'titel'; $('laden').hidden = true; vulStart(); $('start').hidden = false;
 requestAnimationFrame(lus);
-window.__rt = { KW, M, U, zetSfeer, streek, brugIn, BRUG, dienst:() => DIENST, sein:seinIs, kiesRol, doeActie, toeterDruk, zetHendel, spel, prog, GEN, renderer, THREE, M, camera, scene, NET, GEBOUWEN, reis:() => REIS, bag:() => BAG_WERKT, kiesReis, padOp, vraag(skill){ spel.testSkill = skill; spel.q = null; $('vraag').hidden = true; spel.ritSein = 99; stelVraag(volgendSein().id); return spel.q; }, hulp(){ spel.hulpVanaf = 0; zetHulpKnop(); toonHulp(); }, stap(sec = 1, fps = 30){ for (let i=0;i<sec*fps;i++) update(1/fps); render(); return {modus:spel.modus, s:Math.round(spel.s), kmu:Math.round(spel.v*3.6), q:spel.q && spel.q.tokens}; },
+window.__rt = { update, geluid:{GL, geluidAan, geluidUpdate, deurKlank, fluit, gong, goedGeluid, zachtGeluid, toeter, overwegBel, vogel, atbBel, klok(t){ proefKlok = t; }, ac:() => ac, los(){ ac = null; proefKlok = null; }}, KW, M, U, zetSfeer, streek, brugIn, BRUG, dienst:() => DIENST, sein:seinIs, kiesRol, doeActie, toeterDruk, zetHendel, spel, prog, GEN, renderer, THREE, M, camera, scene, NET, GEBOUWEN, reis:() => REIS, bag:() => BAG_WERKT, kiesReis, padOp, vraag(skill){ spel.testSkill = skill; spel.q = null; $('vraag').hidden = true; spel.ritSein = 99; stelVraag(volgendSein().id); return spel.q; }, hulp(){ spel.hulpVanaf = 0; zetHulpKnop(); toonHulp(); }, stap(sec = 1, fps = 30){ for (let i=0;i<sec*fps;i++) update(1/fps); render(); return {modus:spel.modus, s:Math.round(spel.s), kmu:Math.round(spel.v*3.6), q:spel.q && spel.q.tokens}; },
   antwoord(goed = true){ if (!spel.q) return null; spel.invoer = String(goed ? spel.q.ans : spel.q.ans + 1); controleer(); return spel.q; }, typ, vertrek:() => $('kInstap').click(), beeld(b){ spel.beeld = b; camKlaar = false; },
   foto(x, y, z, lx, ly, lz){ spel.vasteCam = x === undefined ? null : {x, y, z, lx, ly, lz}; update(0.02); render(); } };
 </script>

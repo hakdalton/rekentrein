@@ -13,6 +13,7 @@ Spelen: https://hakdalton.github.io/rekentrein/ (voeg `?naam=Jouwnaam` toe aan d
 - Beeld: fototexturen en omgevingslicht uit `beeld/` (telefoon: `beeld/klein/`), gemaakt met `tools/beeld_*.py`. Bomen, gras, ballast, mensen en dieren zijn eigen renders uit Blender. Lukt het laden niet, dan valt het spel terug op de getekende versie (`?foto=uit`). `?licht=laag` toont de telefoonversie op een computer.
 - Grote stations: `extraKanten()` kijkt in het spoornet aan welke kant meer sporen liggen, `bouwExtraSporen()` legt daar sporen, een perron en stilstaande treinen neer. Gebouwen die flink door het spoor lopen, vallen weg.
 - Licht: volgt de klok (helder of bewolkt overdag, avondlicht vanaf 17 uur, nacht vanaf 21 uur). Zelf kiezen kan met `?weer=helder`, `bewolkt`, `avond` of `nacht`.
+- Geluid: alles komt uit code (Web Audio), geen geluidsbestanden. `geluidUpdate()` volgt elke beeldstap de snelheid, trein, camera en omgeving. Proefopname zonder luidspreker: `tests/geluid.js`.
 - Pauze houdt de rit vast (knop of Escape): verder rijden of stoppen.
 - Machinistenrit: `maakDienst()` verzint per rit borden, een rood sein en een overweg en rekent de rijtijd uit. Proefrijder: `tests/machinist.js`; schermbeelden: `tests/kijk.js`.
 - Gebouwen rond de stations worden tijdens het rijden opgehaald uit de 3DBAG.
