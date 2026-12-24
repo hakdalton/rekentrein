@@ -27,3 +27,6 @@ Spelen: https://hakdalton.github.io/rekentrein/ (voeg `?naam=Jouwnaam` toe aan d
 - Gebouwen: 3DBAG door 3DGI, CC BY 4.0
 - Texturen en lucht: Poly Haven, CC0
 - Mensfiguren: eigen renders met MPFB/MakeHuman, CC0
+
+## Omgeving rond stations
+Rond acht stations in en bij Den Haag en Zoetermeer staan de echte wegen, viaducten, trambanen en het water uit OpenStreetMap (© OpenStreetMap-bijdragers, ODbL), met rijdend verkeer. Ophalen: `python3 tools/haal_omgeving.py`, inbakken: `python3 tools/bak_omgeving.py`. Zoetermeer heeft de Nelson Mandelabrug, Den Haag Centraal de glazen hal. Voor de andere stations haalt het spel de omgeving per station op uit `data/omgeving/<CODE>.json` (`python3 tools/haal_omgeving.py --alle`). Haarlem heeft de boogkap, de wachtkamers en het stationsgebouw met torens, Haarlem Spaarnwoude de voetbrug met tuimasten.
