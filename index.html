@@ -55,6 +55,10 @@ button:focus-visible{outline:3px solid var(--blauw-2);outline-offset:2px}
 /* ---------- rijhendel ---------- */
 #rijhendel{position:fixed;z-index:5;right:max(16px,env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));width:92px;
   display:flex;flex-direction:column;align-items:center;gap:8px;padding:10px 8px;background:rgba(10,27,63,.82);border-radius:18px;box-shadow:0 4px 14px rgba(0,0,0,.3);touch-action:none;user-select:none}
+.m-atb{border-radius:10px;padding:4px 10px;min-width:54px;text-align:center;display:flex;flex-direction:column;justify-content:center;line-height:1.05;border:3px solid #111;background:#ffc917;color:#111}.m-atb small{font:600 10px var(--f-disp);letter-spacing:.06em}.m-atb b{font-size:19px}
+.m-atb[data-k="groen"]{background:#2fae4a;color:#fff}.m-atb[data-k="rood"]{background:#d62828;color:#fff;animation:mknip .5s steps(2) infinite}
+#rijhendel.echt .rh-vul{border-radius:0;background:#6aa0ff}#rijhendel.echt .rh-vul.rem{background:#ff8a5c}#rijhendel.echt .rh-streepjes i:nth-child(even){display:block}
+@media (max-width:640px){.m-atb{min-width:40px;padding:3px 6px;border-width:2px}.m-atb b{font-size:16px}}
 .rh-titel{font:600 12px var(--f-disp);color:var(--geel);letter-spacing:.04em;text-transform:uppercase}
 .rh-knop{width:72px;height:58px;border:0;border-radius:14px;background:var(--geel);color:var(--blauw);box-shadow:0 4px 0 var(--geel-d);display:flex;flex-direction:column;align-items:center;justify-content:center;font:700 12px var(--f-disp);gap:0}
 .rh-knop svg{width:28px;height:28px}
@@ -436,6 +440,7 @@ button:focus-visible{outline:3px solid var(--blauw-2);outline-offset:2px}
   <div class="m-vak" id="mNu"><small id="mNuKop">Volgende</small><b id="mNuTekst"></b></div>
   <div class="m-vak" id="mStation"><small id="mStKop"></small><b id="mStTekst"></b></div>
   <div class="m-vak"><small>Tijd</small><b id="mTijd">0:00</b></div>
+  <div class="m-atb" id="mAtb" data-k="geel" hidden><small>ATB</small><b id="mAtbT"></b></div>
 </div>
 <button class="knop-geel" id="kActie" type="button" hidden>Deuren dicht</button>
 <div id="rijhendel" hidden>
@@ -505,7 +510,7 @@ button:focus-visible{outline:3px solid var(--blauw-2);outline-offset:2px}
     <p class="stat" id="stat"></p>
     <div class="voet">
       <div class="soort" id="rol" role="group" aria-label="Hoe rijd je?"><button id="kReken" type="button">Met sommen</button><button id="kMach" type="button">Als machinist</button></div>
-      <div class="soort" id="niveau" role="group" aria-label="Niveau" hidden><button data-n="0" type="button">Leerling</button><button data-n="1" type="button">Machinist</button><button data-n="2" type="button">Meester</button></div>
+      <div class="soort" id="niveau" role="group" aria-label="Niveau" hidden><button data-n="0" type="button">Leerling</button><button data-n="1" type="button">Machinist</button><button data-n="2" type="button">Meester</button><button data-n="3" type="button">Echt</button></div>
       <button class="knop-geel" id="kInstap">Instappen</button>
     </div>
     <p class="bron">Spoorkaart © OpenStreetMap-bijdragers (ODbL) · stations: Rijden de Treinen · gebouwen: 3DBAG door 3DGI (CC BY 4.0)</p>
@@ -2581,14 +2586,14 @@ function zetBomen(g, lijst, schaduw = true){   // [{p, h, soort, b?}] ; h = hoog
 // Reizigers en dieren: vooraf gerenderde 3D-figuren van acht kanten. aB = (rij, draaiing in achtsten, loopafstand, toeval)
 const FIG = {mens:{rijen:12, b:1, h:2, uL:1.12}, dier:{rijen:4, b:2.75, h:2.75, uL:1.35}, schaap:{rijen:4, b:1.45, h:1.45, uL:1.35}};
 if (FOTO) for (const [n, F] of Object.entries(FIG)){ const t = B[n === 'schaap' ? 'dier' : n];
-  const kant = `float hoek = aB.y; float lp = aB.z; vec3 lv = vec3(0.); if (lp > 0.){ float f = fract(tijd*.62/lp + aB.w), m = f < .5 ? f*2. : 2. - f*2.; float r0 = aB.y*.7853982; lv = vec3(sin(r0), 0., cos(r0))*(m - .5)*lp; if (f >= .5) hoek += 4.; } float stap = lp > 0. ? step(.5, fract(tijd*1.05 + aB.w*7.)) : 0.;`;
+  const kant = `float hoek = aB.y; float lp = aB.z; vec3 lv = vec3(0.); if (lp > 0.){ float f = fract(tijd*.62/lp + aB.w), m = f < .5 ? f*2. : 2. - f*2.; float r0 = aB.y*.7853982; lv = vec3(sin(r0), 0., cos(r0))*(m - .5)*lp; if (f >= .5) hoek += 4.; } float stap = lp != 0. ? step(.5, fract(tijd*1.05 + aB.w*7.)) : 0.;`;
   F.mat = new THREE.ShaderMaterial({fog:true, side:DS2, alphaToCoverage:!LICHT, uniforms:{...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), t:{value:t}, uDag:U.dag, uL:{value:F.uL}, tijd:U.tijd},
     vertexShader:`#include <common>
       #include <fog_pars_vertex>
       attribute vec4 aB; varying vec2 vA; uniform float tijd;
       void main(){ ${kant} vec3 o = (modelMatrix*instanceMatrix*vec4(0.,0.,0.,1.)).xyz + lv, rel = o - cameraPosition; vec2 d = normalize(-rel.xz + vec2(1e-5)); float b = length(instanceMatrix[0].xyz), h = length(instanceMatrix[1].xyz);
         float a = atan(d.x, d.y)/6.2831853*8. - hoek + 32.5, k = mod(floor(a), 8.); if (stap > .5) k = mod(8. - k, 8.);
-        rel += vec3(d.y, 0., -d.x)*position.x*b; rel.y += position.y*h + (lp > 0. ? abs(sin(tijd*6.6 + aB.w*44.))*.025 : 0.); vec4 mvPosition = vec4(mat3(viewMatrix)*rel, 1.); gl_Position = projectionMatrix*mvPosition;
+        rel += vec3(d.y, 0., -d.x)*position.x*b; rel.y += position.y*h + (lp != 0. ? abs(sin(tijd*6.6 + aB.w*44.))*.025 : 0.); vec4 mvPosition = vec4(mat3(viewMatrix)*rel, 1.); gl_Position = projectionMatrix*mvPosition;
         vA = vec2((k + clamp(stap > .5 ? .5 - position.x : position.x + .5, .01, .99))/8., (${(F.rijen - 1).toFixed(1)} - aB.x + clamp(position.y, .003, .994))/${F.rijen.toFixed(1)});
         #include <fog_vertex>
       }`,
@@ -3114,7 +3119,7 @@ function motorToon(type, k){ const fe = k*1.12 + 2;
   if (type === 'e320') return [k < 10 ? 480 : 340 + k*2.4, 1.005, .75];
   return [92 + k*2.6, 2.01, 1.1]; }   // Koploper: brommende gelijkstroommotor
 function geluidUpdate(){
-  if (!ac) return; const nu = gNu(), dt = Math.min(.25, nu - GL.tijd); GL.tijd = nu; const rijdt = spel.modus === 'rijden' || spel.modus === 'aangekomen', v = rijdt ? spel.v : 0, k = v*3.6, x = Math.min(1.4, v/38.9), binnen = spel.beeld === 'cabine' && rijdt && !spel.vasteCam, type = trein.type;
+  if (!ac) return; const nu = gNu(), dt = Math.min(.25, nu - GL.tijd); GL.tijd = nu; const rijdt = spel.modus === 'rijden' || spel.modus === 'aangekomen', v = rijdt ? spel.v : 0, k = v*3.6, x = Math.min(1.4, v/38.9), binnen = spel.beeld === 'cabine' && rijdt && !spel.vasteCam && !spel.wisselCam, type = trein.type;
   if (dt > 0){ GL.acc += (clamp((v - GL.v)/dt, -3, 3) - GL.acc)*Math.min(1, dt*3.5); GL.v = v; }
   const trek = clamp(Math.abs(GL.acc), 0, 1.1)*(v > .15 ? 1 : 0), remt = clamp(-GL.acc, 0, 1.6), dSt = nabijStation(spel.s), soort = REIS && dSt < 260 ? kapSoort(stationBij(spel.s)) : '', hal = soort === 'tunnel' ? 1 : soort && soort !== 'modern' ? .45 : 0, c = REIS ? Math.floor(spel.s/CH) : 0, m = spel.s - c*CH, brug = REIS && m > 15 && m < 185 && brugIn(c) ? 1 : 0, praat = 'speechSynthesis' in window && speechSynthesis.speaking ? .42 : 1, golfje = 1 + .1*Math.sin(nu*.83) + .07*Math.sin(nu*2.1 + 1);
   gZet(GL.trein.gain, (binnen ? .85 : 1)*praat, .12); gZet(GL.wereld.gain, praat, .12); gZet(GL.treinF.frequency, binnen ? 2600 : 11000, .1); gZet(GL.wereldF.frequency, binnen ? 1500 : 12000, .1); gZet(GL.treinG.gain, .03 + hal*.5 + brug*.12, .4); gZet(GL.wereldG.gain, .12 + hal*.4, .4);
@@ -3361,6 +3366,22 @@ let DIENST = null;
 const isMach = () => prog.rol === 'machinist';
 const NIV = [{naam:'Leerling', gratie:5, venster:25, tijd:[1.26,20], rood:.35}, {naam:'Machinist', gratie:3, venster:12, tijd:[1.12,12], rood:.5}, {naam:'Meester', gratie:2, venster:5, tijd:[1.05,8], rood:.65}];
 const niv = () => clamp(prog.niveau || 0, 0, 2), NV = () => NIV[niv()];
+// Niveau Echt: de hendel geeft kracht (trekken of remmen) in plaats van een snelheid, en de ATB werkt zoals in een echte cabine
+const echt = () => isMach() && prog.niveau === 3, ATBK = [40, 60, 80, 130, 140], GASTIP = () => echt() ? 'Trekken: hendel naar voren ▲' : 'Geef gas: druk op Harder ▲';
+function zetKracht(k){ spel.kracht = k <= -150 ? -150 : clamp(Math.round(k/10)*10, -100, 100); spel.hendel = spel.kracht > 0 ? spel.kracht : 0; }
+const stuur = d => echt() ? zetKracht((spel.kracht || 0) + Math.sign(d)*10) : zetHendel(spel.hendel + d);
+function atbEcht(m, dt){
+  const es = trein.type === 'e320', kl = es ? m.mag : ATBK.find(x => x >= m.mag) || 140, kmu = spel.v*3.6, k = spel.kracht || 0;
+  if (kl !== m.kl){ if (m.kl !== undefined) gKlok(784, KLOK, .16, GL.spel); m.kl = kl; }   // gongslag: het cabinesein verandert
+  if (kmu > m.mag + 6){ m.bordT = (m.bordT || 0) + dt; if (m.bordT > 4 && !m.bordFout){ m.bordFout = true; m.teBord = (m.teBord || 0) + 1; melding(`Je rijdt harder dan het bord: je mag ${m.mag}`); } } else { m.bordT = 0; m.bordFout = false; }
+  if (m.snelrem){ m.hintT = 5; if (m.snelrem === 1 && spel.v < .05){ m.snelrem = 2; actie('ATB ontgrendelen'); melding('De trein staat stil. Ontgrendel de ATB'); } return; }
+  const hard = kmu > kl + 5, remt = k <= -30;
+  if (hard){ if (!m.remOpdr){ m.remOpdr = true; melding(`ATB: remmen! Zet de hendel op R30 of meer`); }
+    if (remt) m.hardT = 0; else { m.hardT += dt; if (Math.floor(m.hardT*6) !== m.belT){ m.belT = Math.floor(m.hardT*6); atbBel(.25); }
+      if (m.hardT > 2.5){ m.snelrem = 1; m.teHard++; m.remOpdr = false; zetKracht(0); melding('ATB-snelremming! Je remde niet op tijd'); } } }
+  else { m.hardT = 0; if (m.remOpdr){ if (remt){ m.tikT = (m.tikT || 0) + dt; if (m.tikT > .55){ m.tikT = 0; atbBel(.12); } } else m.remOpdr = false; } }   // langzaam genoeg: de bel tikt, de rem mag los
+  $('mach').classList.toggle('hard', hard);
+}
 const REMKRACHT = {icm:1.3, virm:1.3, sng:1.4, e320:1.9};
 const RANGEN = [[0,'Leerling-machinist'],[15,'Hulpmachinist'],[40,'Machinist'],[80,'Eerste machinist'],[140,'Hoofdmachinist'],[220,'Meestermachinist']];
 const rangVan = n => RANGEN.filter(([x]) => n >= x).pop();
@@ -3398,20 +3419,28 @@ const machLim = s => { const L = DIENST.delen[spel.g].lim; let v = L[0].v; for (
 function machStart(){
   const D = DIENST.delen[spel.g]; spel.mach = {fase:'deuren', t:0, rit:0, vertrek:false, tevroeg:0, teHard:0, hardT:0, atb:false, nood:false, door:0, geel:false, wacht:0, toet:D.toeter ? null : undefined, hintT:0, vmax:0};
   for (const id of seinIdsVan(spel.g)) zetSein(id, id === D.rood ? 'rood' : id === D.geel ? 'geel' : 'groen');
-  spel.deurDoel = 1; spel.deurOpen = Math.max(spel.deurOpen, .99); $('reeks').hidden = true; $('mach').hidden = false; $('melding').style.top = 'calc(' + (innerWidth > 640 ? 140 : 70) + 'px + env(safe-area-inset-top,0px))'; if (innerHeight < 481) $('melding').style.top = '104px';
+  const klaar = spel.deurKlaar; spel.deurKlaar = false; $('reeks').hidden = true; $('mach').hidden = false; $('melding').style.top = 'calc(' + (innerWidth > 640 ? 140 : 70) + 'px + env(safe-area-inset-top,0px))'; if (innerHeight < 481) $('melding').style.top = '104px';
+  spel.kracht = 0; if (klaar){ spel.mach.fase = 'rijden'; spel.deurDoel = 0; actie(''); return; }   // de deuren zijn bij aankomst al dichtgedaan
+  spel.deurDoel = 1; spel.deurOpen = Math.max(spel.deurOpen, .99); reizWacht(spel.s, spel.g); reizOpen(true); spel.wisselCam = true; camKlaar = false;
   actie('Wacht op het vertreksein', true);
 }
 function actie(tekst, wacht){ const k = $('kActie'); k.hidden = !tekst; if (tekst){ k.textContent = tekst; k.classList.toggle('wacht', !!wacht); } }
 function doeActie(){
   const m = spel.mach; if (!DIENST || spel.modus !== 'rijden' || !m) return;
+  if (m.snelrem){ if (m.snelrem === 2){ m.snelrem = 0; m.hardT = 0; zetKracht(0); actie(m.fase === 'stil' ? 'Deuren open' : ''); melding('ATB ontgrendeld. Je mag weer rijden'); } return; }
   if (m.fase === 'deuren'){ if (!m.vertrek){ m.tevroeg++; melding('Wacht op de fluit van de conducteur'); return; }
-    m.fase = 'rijden'; spel.deurDoel = 0; actie(''); melding('Deuren dicht. Geef gas!'); }
-  else if (m.fase === 'stil') machAankomst();
+    m.fase = 'rijden'; spel.deurDoel = 0; spel.wisselCam = false; camKlaar = false; reizAf(); actie(''); melding(echt() ? 'Deuren dicht. Hendel naar voren is trekken, naar achteren is remmen' : 'Deuren dicht. Geef gas!'); }
+  else if (m.fase === 'stil'){ m.fase = 'wissel'; m.t = 0; m.vertrek = false; spel.deurDoel = 1; reizOpen(); spel.wisselCam = true; camKlaar = false; actie('Wacht op het vertreksein', true); melding('Deuren open'); }
+  else if (m.fase === 'wissel'){ if (!m.vertrek){ m.tevroeg++; melding('Wacht op de fluit van de conducteur'); return; }
+    m.fase = 'dicht'; spel.deurDoel = 0; reizAf(); actie(''); melding('Deuren dicht'); }
 }
 function toeterDruk(){ toeter(); const m = spel.mach; if (DIENST && m && m.toet === null){ const d = DIENST.delen[spel.g].toeter - spel.s; if (d < 270 && d > 5){ m.toet = true; melding('Goed getoeterd!'); } } }
 function rijMachinist(dt){
-  const m = spel.mach, D = DIENST.delen[spel.g], RK = REMKRACHT[trein.type], es = trein.type === 'e320'; m.t += dt;
-  if (m.fase === 'deuren'){ if (!m.vertrek && m.t > 4){ m.vertrek = true; fluit(); actie('Deuren dicht'); melding('Vertreksein!'); } if (m.vertrek) m.rit += dt; if (spel.hendel > 0){ spel.hendel = 0; melding(m.vertrek ? 'Doe eerst de deuren dicht' : 'Wacht op het vertreksein'); } spel.v = 0; return; }
+  const m = spel.mach, D = DIENST.delen[spel.g], RK = REMKRACHT[trein.type], es = trein.type === 'e320', E = echt(); m.t += dt;
+  if (E && spel.hendel === 0 && spel.kracht > 0) spel.kracht = 0;
+  if (m.fase === 'wissel'){ if (!m.vertrek && m.t > 4 && (!reizBezig() || m.t > 28)){ m.vertrek = true; fluit(); actie('Deuren dicht'); melding('Vertreksein!'); } if (spel.hendel > 0){ spel.hendel = 0; melding(m.vertrek ? 'Doe eerst de deuren dicht' : 'Wacht op het vertreksein'); } spel.v = 0; return; }
+  if (m.fase === 'dicht'){ spel.v = 0; spel.hendel = 0; if (spel.deurOpen < .03){ spel.wisselCam = false; camKlaar = false; spel.deurKlaar = spel.g + 1 < nStops(); machAankomst(); } return; }
+  if (m.fase === 'deuren'){ if (!m.vertrek && m.t > 4 && (!reizBezig() || m.t > 28)){ m.vertrek = true; fluit(); actie('Deuren dicht'); melding('Vertreksein!'); } if (m.vertrek) m.rit += dt; if (spel.hendel > 0){ spel.hendel = 0; melding(m.vertrek ? 'Doe eerst de deuren dicht' : 'Wacht op het vertreksein'); } spel.v = 0; return; }
   m.rit += dt; const s0 = spel.s, lim = machLim(s0), dB = D.B - s0; let mag = lim;
   // geel sein voorbij: afremmen naar 40 voor het rode sein
   if (m.geel && D.rood){ const d = D.rood*SIGSP - s0; mag = Math.min(mag, Math.max(40, Math.sqrt(1600/12.96 + 2*(es ? 1.75 : 1.15)*Math.max(0, d - 70))*3.6)); }
@@ -3421,20 +3450,22 @@ function rijMachinist(dt){
   let doel = spel.hendel/3.6, rem = RK;
   // ATB: eerst een bel, daarna remt hij zelf
   const hard = spel.v*3.6 > mag + 4;
-  if (hard){ m.hardT += dt; if (Math.floor(m.hardT*2.5) !== m.belT){ m.belT = Math.floor(m.hardT*2.5); atbBel(.2); } if (m.hardT > NV().gratie && !m.atb){ m.atb = true; m.teHard++; melding(`Te hard! Je mag ${m.mag}. De trein remt zelf`); } } else if (!m.atb || spel.v*3.6 <= Math.max(1, mag - 18)){ if (m.atb && spel.hendel > m.mag) spel.hendel = m.mag; m.atb = false; m.hardT = 0; }
-  $('mach').classList.toggle('hard', hard || m.atb); if (m.atb){ doel = Math.min(doel, Math.max(0, mag - 20)/3.6); rem = RK*1.15; }   // de ATB remt flink door, dat kost tijd
+  if (E) atbEcht(m, dt); else if (hard){ m.hardT += dt; if (Math.floor(m.hardT*2.5) !== m.belT){ m.belT = Math.floor(m.hardT*2.5); atbBel(.2); } if (m.hardT > NV().gratie && !m.atb){ m.atb = true; m.teHard++; melding(`Te hard! Je mag ${m.mag}. De trein remt zelf`); } } else if (!m.atb || spel.v*3.6 <= Math.max(1, mag - 18)){ if (m.atb && spel.hendel > m.mag) spel.hendel = m.mag; m.atb = false; m.hardT = 0; }
+  if (!E) $('mach').classList.toggle('hard', hard || m.atb); if (m.atb){ doel = Math.min(doel, Math.max(0, mag - 20)/3.6); rem = RK*1.15; }   // de ATB remt flink door, dat kost tijd
   if (niv() === 0){ const hR = D.rood && seinIs(D.rood) === 'rood' ? Math.sqrt(Math.max(0, 2*RK*(D.rood*SIGSP - 14 - s0))) : 1e3, hB = Math.sqrt(Math.max(0, 2*RK*(dB + 6)));   // alleen als je zelf niet remt
     if (hR < doel){ if (doel > hR + 3 && spel.v > 2) m.hulpR = true; doel = hR; } if (hB < doel){ if (doel > hB + 3 && spel.v > 2) m.hulpB = true; doel = hB; } }   // leerling: de trein helpt mee met stoppen
   if (m.nood){ doel = 0; rem = RK*1.5; }
-  if (spel.v < doel) spel.v = Math.min(doel, spel.v + TT().acc*clamp(1.4 - spel.v/90, .35, 1)*dt); else spel.v = Math.max(doel, spel.v - rem*dt);
+  if (E){ const k = m.nood || m.snelrem ? -150 : spel.kracht || 0, vm = TT().vmax/3.6;   // kracht in procenten: trekken, uitrollen of remmen
+    const a = (k > 0 ? TT().acc*k/100*clamp(1.4 - spel.v/90, .35, 1)*clamp((vm - spel.v)/2, 0, 1) : k/100*RK) - (spel.v > .05 ? .015 + .00008*spel.v*spel.v : 0); spel.v = Math.max(0, spel.v + a*dt); }
+  else if (spel.v < doel) spel.v = Math.min(doel, spel.v + TT().acc*clamp(1.4 - spel.v/90, .35, 1)*dt); else spel.v = Math.max(doel, spel.v - rem*dt);
   spel.s += spel.v*dt; m.vmax = Math.max(m.vmax, spel.v*3.6); const s1 = spel.s, langs = x => x > s0 && x <= s1;
   if (D.geel && langs(D.geel*SIGSP) && seinIs(D.geel) === 'geel'){ m.geel = true; melding('Geel sein: rem af, het volgende is rood'); }
   if (D.rood && seinIs(D.rood) === 'rood'){ const d = D.rood*SIGSP - s1;
     if (d < 0 && !m.nood){ m.door = 1; m.nood = true; melding('Door rood! De trein stopt vanzelf'); }
-    if (spel.v < .15 && d < (es ? 500 : 220)){ m.wacht += dt; if (m.wacht > 3.5){ zetSein(D.rood, 'groen'); zetSein(D.geel, 'groen'); m.geel = false; if (m.nood){ m.nood = false; spel.hendel = 0; } goedGeluid(); melding('Sein op groen: rijden maar!'); } } }
+    if (spel.v < .15 && d < (es ? 500 : 220)){ m.wacht += dt; if (m.wacht > 3.5){ zetSein(D.rood, 'groen'); zetSein(D.geel, 'groen'); m.geel = false; if (m.nood){ m.nood = false; spel.hendel = 0; spel.kracht = 0; } goedGeluid(); melding('Sein op groen: rijden maar!'); } } }
   if (D.toeter && m.toet === null && langs(D.toeter)){ m.toet = false; melding('Vergeten te toeteren bij de overweg'); }
   if (m.fase === 'rijden' && !m.nood && dB < 200 && spel.v > Math.sqrt(2*RK*1.5*Math.max(0, dB + 28)) + .2){ m.nood = true; melding(dB > 0 ? 'Te laat geremd! De trein remt vanzelf' : 'Te ver! De trein stopt vanzelf'); }
-  if (m.fase === 'rijden' && spel.v < .05 && spel.hendel === 0 || m.fase === 'rijden' && spel.v < .05 && (m.nood || Math.abs(dB) < 8)){ const d = D.B - s1; if (Math.abs(d) < 60 || m.nood && d < 60){ m.fase = 'stil'; m.afw = d; spel.v = 0; spel.hendel = 0; actie('Deuren open'); } else if ((m.hintT -= dt) < 0){ m.hintT = 5; const dr = D.rood && seinIs(D.rood) === 'rood' ? D.rood*SIGSP - s1 : 1e9; melding(dr < d ? (dr < (es ? 500 : 220) ? 'Wacht op groen' : `Rijd door tot het sein: nog ${Math.round(dr/10)*10} m`) : d < 700 ? `Nog ${Math.round(d/10)*10} m naar voren` : 'Geef gas: druk op Harder ▲'); } }
+  if (m.fase === 'rijden' && spel.v < .05 && spel.hendel === 0 || m.fase === 'rijden' && spel.v < .05 && (m.nood || Math.abs(dB) < 8)){ const d = D.B - s1; if (Math.abs(d) < 60 || m.nood && d < 60){ m.fase = 'stil'; m.afw = d; spel.v = 0; spel.hendel = 0; actie('Deuren open'); } else if ((m.hintT -= dt) < 0){ m.hintT = 5; const dr = D.rood && seinIs(D.rood) === 'rood' ? D.rood*SIGSP - s1 : 1e9; melding(dr < d ? (dr < (es ? 500 : 220) ? 'Wacht op groen' : `Rijd door tot het sein: nog ${Math.round(dr/10)*10} m`) : d < 700 ? `Nog ${Math.round(d/10)*10} m naar voren` : GASTIP()); } }
   else if (m.fase === 'stil' && spel.hendel > 0){ m.fase = 'rijden'; actie(''); }
 }
 const afst = d => d >= 1000 ? (d/1000).toFixed(1).replace('.', ',') + ' km' : Math.max(0, Math.round(d/10)*10) + ' m';
@@ -3446,20 +3477,22 @@ function machScherm(){   // de strook boven in beeld
   if (D.toeter && m.toet === null && D.toeter > s && D.toeter - s < Math.max(300, zicht*.4)) L.push({d:D.toeter - s, kop:'Overweg', t:D.toeter - s < 270 ? 'Toeter nu' : 'Toeteren over', v:999});
   const dB = D.B - s; L.push({d:dB, kop:stopNaam(spel.g + 1), t:dB < -4 ? 'Te ver' : 'Stoppen over', v:0, st:true}); L.sort((a, b) => a.d - b.d); const e = L[0];
   let kop = e.kop, t = e.t === 'Toeter nu' || e.t === 'Te ver' ? e.t : `${e.t} ${afst(e.d)}`, rem = false;
-  if (m.fase === 'deuren'){ kop = 'Vertrek'; t = m.vertrek ? 'Deuren dicht' : 'Reizigers stappen in'; } else if (m.fase === 'stil'){ kop = stopNaam(spel.g + 1); t = 'Doe de deuren open'; }
+  if (m.fase === 'deuren'){ kop = 'Vertrek'; t = m.vertrek ? 'Deuren dicht' : 'Reizigers stappen in'; }
+  else if (m.fase === 'wissel' || m.fase === 'dicht'){ kop = stopNaam(spel.g + 1); t = m.vertrek || m.fase === 'dicht' ? 'Deuren dicht' : spel.g + 1 >= nStops() ? 'Reizigers stappen uit' : 'Uit- en instappen'; } else if (m.fase === 'stil'){ kop = stopNaam(spel.g + 1); t = 'Doe de deuren open'; }
   else if (N < 2){ const eis = L.find(x => v*3.6 > x.v + 3 && x.d < (v*v - (x.v/3.6)**2)/2/(RK*.85) + v*1.5 + 12); if (eis && (spel.hendel > eis.v || eis.v === 0 && spel.hendel > 0 || v*3.6 > eis.v + 3)){ rem = true; kop = eis.kop; t = eis.v ? `Rem naar ${eis.v}` : `Rem! Nog ${afst(eis.d)}`; } }
   if (e.t === 'Toeter nu' && !rem) rem = m.fase === 'rijden';
   zet('mLim', String(m.fase === 'deuren' ? D.lim[0].v : m.mag || D.lim[0].v)); zet('mNuKop', kop); zet('mNuTekst', t); $('mNu').classList.toggle('rem', rem);
   zet('mStKop', stopNaam(spel.g + 1)); zet('mStTekst', afst(Math.max(0, dB))); $('mStation').hidden = e.st || m.fase !== 'rijden';
   const over = Math.round(D.tijd - m.rit); zet('mTijd', over >= 0 ? `nog ${Math.floor(over/60)}:${String(over%60).padStart(2, '0')}` : `${-over} s te laat`);
-  const lm = $('rhLim'); lm.hidden = false; lm.style.bottom = clamp((m.mag || D.lim[0].v)/TT().vmax, 0, 1)*100 + '%';
+  const A = $('mAtb'), E = echt(); if (A.hidden === E) A.hidden = !E; if (E){ const kl = m.kl || 40; zet('mAtbT', m.snelrem ? 'snelrem' : trein.type === 'e320' ? String(kl) : ({40:'geel', 60:'6', 80:'8', 130:'13', 140:'groen'})[kl] || String(kl)); const kk = m.snelrem ? 'rood' : kl >= 140 && trein.type !== 'e320' ? 'groen' : 'geel'; if (A.dataset.k !== kk) A.dataset.k = kk; }
+  const lm = $('rhLim'); lm.hidden = E; lm.style.bottom = clamp((m.mag || D.lim[0].v)/TT().vmax, 0, 1)*100 + '%';
 }
 const STER = aan => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l2.9 6.6 7.1.6-5.4 4.7 1.6 7L12 17.3 5.8 20.9l1.6-7L2 9.2l7.1-.6z" fill="${aan ? '#FFC917' : '#dfe6f2'}" stroke="#003082" stroke-width="1.2"/></svg>`;
 function machAankomst(){
   const m = spel.mach, D = DIENST.delen[spel.g], naam = stopNaam(spel.g + 1), stop = REIS.stops[spel.g + 1], n = NV(), a = Math.abs(m.afw), laat = Math.round(m.rit - D.tijd), M0 = prog.mach, eind = spel.g + 1 >= nStops();
-  spel.modus = 'aangekomen'; spel.v = 0; spel.hendel = 0; spel.deurDoel = 1; actie(''); $('mach').hidden = true; $('rhLim').hidden = true;
+  spel.modus = 'aangekomen'; spel.v = 0; spel.hendel = 0; actie(''); $('mach').hidden = true; $('rhLim').hidden = true;
   const meter = `${a < 1 ? 'Precies' : Math.round(a) + ' m'} ${a < 1 ? 'op de stopplaats' : m.afw > 0 ? 'voor de stopplaats' : 'voorbij de stopplaats'}`;
-  const O = [['Snelheid', !m.teHard, m.teHard ? `De ATB moest ${m.teHard} keer remmen` : `Nooit te hard, hoogste snelheid ${Math.round(m.vmax)} km/u`], ['Stoppen', a <= n.venster && !m.hulpB, m.hulpB ? 'De trein remde voor jou. Zet zelf de hendel op tijd op 0' : meter + (a <= n.venster ? '' : `, het moet binnen ${n.venster} m`)], ['Op tijd', laat <= 0, laat <= 0 ? 'Op tijd binnen' : `${laat} seconden te laat`], ['Vertrek', !m.tevroeg, m.tevroeg ? 'Te vroeg op de knop gedrukt' : 'Gewacht op het vertreksein']];
+  const O = [['Snelheid', !m.teHard && !m.teBord, m.teHard ? `De ATB moest ${m.teHard} keer remmen` : m.teBord ? `${m.teBord} keer harder gereden dan het bord` : `Nooit te hard, hoogste snelheid ${Math.round(m.vmax)} km/u`], ['Stoppen', a <= n.venster && !m.hulpB, m.hulpB ? 'De trein remde voor jou. Zet zelf de hendel op tijd op 0' : meter + (a <= n.venster ? '' : `, het moet binnen ${n.venster} m`)], ['Op tijd', laat <= 0, laat <= 0 ? 'Op tijd binnen' : `${laat} seconden te laat`], ['Vertrek', !m.tevroeg, m.tevroeg ? 'Te vroeg op de knop gedrukt' : 'Gewacht op het vertreksein']];
   if (D.rood) O.push(['Seinen', !m.door && !m.hulpR, m.door ? 'Door een rood sein gereden: deze rit telt niet mee' : m.hulpR ? 'De trein remde voor jou. Rem zelf voor rood' : 'Netjes gestopt voor het rode sein']); if (D.toeter) O.push(['Toeteren', m.toet === true, m.toet ? 'Getoeterd voor de overweg' : 'Vergeten bij de overweg']);
   const goed = m.door ? 0 : O.filter(x => x[1]).length, rOud = rangVan(M0.sterren)[1]; M0.sterren += goed; M0.ritten++; if (goed === O.length) M0.foutloos = (M0.foutloos || 0) + 1; const rNu = rangVan(M0.sterren)[1];
   prog.km = (prog.km || 0) + (stop.r - REIS.stops[spel.g].r)/1000; prog.reis.g = eind ? 0 : spel.g + 1; bezoek(stop.code); bewaar();
@@ -3471,9 +3504,9 @@ function machAankomst(){
     $('aVerder').textContent = eind ? 'Nieuwe reis kiezen' : `Verder naar ${stopNaam(spel.g + 2)}`; $('aankomst').hidden = false; $('aVerder').focus(); }, 1600);
 }
 function zetRol(){ const w = isMach(), M0 = prog.mach || {sterren:0, ritten:0, foutloos:0}; $('kReken').setAttribute('aria-pressed', !w); $('kMach').setAttribute('aria-pressed', w); $('rekenblok').hidden = w; $('niveau').hidden = !w; $('rang').hidden = !w;
-  document.querySelectorAll('#niveau button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.n === niv()));
-  if (w){ const i = RANGEN.findIndex(x => x[1] === rangVan(M0.sterren)[1]), nu = RANGEN[i], vl = RANGEN[i+1]; $('rang').innerHTML = `<b>${nu[1]}</b><i style="--w:${vl ? (M0.sterren - nu[0])/(vl[0] - nu[0])*100 : 100}%"></i>${M0.sterren} sterren in ${M0.ritten} ritten${vl ? `, nog ${vl[0] - M0.sterren} tot ${vl[1]}` : ''}.<br>${['Leerling: je krijgt tips en de trein helpt met stoppen.', 'Machinist: je remt zelf, met tips.', 'Meester: geen tips. Let zelf op borden en seinen.'][niv()]}`; } }
-function kiesRol(rol, n){ if (rol) prog.rol = rol; if (n !== undefined) prog.niveau = n; bewaar(); zetTreinOp(prog.reis.g || 0); vulStart(); }
+  document.querySelectorAll('#niveau button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.n === clamp(prog.niveau || 0, 0, 3)));
+  if (w){ const i = RANGEN.findIndex(x => x[1] === rangVan(M0.sterren)[1]), nu = RANGEN[i], vl = RANGEN[i+1]; $('rang').innerHTML = `<b>${nu[1]}</b><i style="--w:${vl ? (M0.sterren - nu[0])/(vl[0] - nu[0])*100 : 100}%"></i>${M0.sterren} sterren in ${M0.ritten} ritten${vl ? `, nog ${vl[0] - M0.sterren} tot ${vl[1]}` : ''}.<br>${['Leerling: je krijgt tips en de trein helpt met stoppen.', 'Machinist: je remt zelf, met tips.', 'Meester: geen tips. Let zelf op borden en seinen.', 'Echt: de hendel geeft kracht, geen snelheid. De ATB waakt met lampen, gong en bel.'][echt() ? 3 : niv()]}`; } }
+function kiesRol(rol, n){ if (rol) prog.rol = rol; if (n !== undefined) prog.niveau = n; bewaar(); if (spel.modus === 'titel'){ vulStart(); wereldLater(); } else { zetTreinOp(prog.reis.g || 0); vulStart(); } }
 
 /* =========================================================
    Rijden, stations, schermen
@@ -3503,16 +3536,19 @@ function zetSfeer(naam){ if (!FOTO) return; const f = SFEER[naam], u = lucht.mat
   const n = f.nacht || 0; U.nacht.value = n; U.dag.value = n > 1 ? .42 : n ? .66 : 1; if (!ENV[naam]) ENV[naam] = MAAK_ENV(f.env); scene.environment = ENV[naam]; for (const m of [boomMat, sprietMat]) m.uniforms.uKl.value.set(...(f.groen || [1,1,1]));
   M.zijglas.emissive.setRGB(1,.74,.42); M.zijglas.emissiveIntensity = n*.26; M.lichtP.visible = M.lichtS.visible = n > 0; M.lichtP.opacity = Math.min(1, n*.62); M.lichtS.opacity = Math.min(1, n*.6); if (koplicht) koplicht.intensity = n*900; }
 function kiesSfeer(){ const w = /weer=(helder|bewolkt|avond|nacht)/.exec(location.search), u = new Date().getHours(); zetSfeer(w ? w[1] : u >= 21 || u < 7 ? 'nacht' : u >= 17 || u < 9 ? 'avond' : (new Date().getDate() + (REIS ? REIS.stops.length : 0))%4 === 0 ? 'bewolkt' : 'helder'); }
-function kiesReis(van, naar, soort, g = 0, voorkeur){
+const WERELD = {t:0, open:false, vol:false};
+function bouwWereld(){ clearTimeout(WERELD.t); if (!WERELD.open) return; const vol = WERELD.vol; WERELD.open = WERELD.vol = false;
+  if (vol){ for (const k of [...GEBOUWEN.keys()]) ruimGebouwen(k); kiesSfeer(); nieuwPad(); seinStaat.clear(); zetTreinType(REIS.trein); }
+  zetTreinOp(prog.reis.g || 0); camKlaar = false; }
+function wereldLater(vol){ WERELD.open = true; WERELD.vol = WERELD.vol || !!vol; clearTimeout(WERELD.t); WERELD.t = setTimeout(bouwWereld, 220); }   // snel achter elkaar tikken bouwt maar een keer
+function kiesReis(van, naar, soort, g = 0, voorkeur, later){
   if (!van || !naar || van === naar) return false;
   if (typeof soort === 'boolean') soort = soort ? 'ic' : 'spr';
   if (soort === 'es' && !(ES_STATIONS.has(van.code) && ES_STATIONS.has(naar.code))){ melding('De Eurostar stopt in Nederland alleen in Amsterdam C., Schiphol en Rotterdam C.'); return false; }
   const sigOud = SIGSP, nieuw = maakReis(van, naar, soort, treinVoorSoort(soort, voorkeur || (prog.reis && prog.reis.trein)));
   if (!nieuw){ SIGSP = sigOud; melding(`Geen route gevonden van ${van.naam} naar ${naar.naam}`); return false; }
-  for (const k of [...GEBOUWEN.keys()]) ruimGebouwen(k);
-  REIS = nieuw; kiesSfeer(); nieuwPad(); seinStaat.clear(); zetTreinType(nieuw.trein);
-  prog.reis = {van:van.code, naar:naar.code, soort, trein:nieuw.trein, g:clamp(g, 0, nStops() - 1)}; bewaar();
-  zetTreinOp(prog.reis.g);
+  REIS = nieuw; prog.reis = {van:van.code, naar:naar.code, soort, trein:nieuw.trein, g:clamp(g, 0, nStops() - 1)}; bewaar();
+  WERELD.open = WERELD.vol = true; if (later) wereldLater(true); else bouwWereld();
   return true;
 }
 // Topsnelheid: 100 km/u, met een reeks goede antwoorden tot 140 km/u (dienstsnelheid Koploper)
@@ -3520,7 +3556,7 @@ const TT = () => TREINEN[trein.type];
 const maxKmu = () => DIENST ? TT().vmax : Math.round(TT().vmax*(0.72 + 0.07*Math.min(spel.reeks, 4))/5)*5;
 function zetHendel(kmu){ spel.hendel = clamp(Math.round(kmu/5)*5, 0, maxKmu()); }
 function vertrek(){
-  KIJK.aan = false;
+  KIJK.aan = false; if (!DIENST){ spel.wisselCam = false; reizAf(); }
   spel.hendel = 0; setTimeout(() => { if (!DIENST && spel.modus === 'rijden' && spel.hendel === 0) melding('Geef gas: druk op Harder ▲'); }, 2500);
   spel.modus = 'rijden'; spel.deurDoel = 0; spel.ritSein = R(2, Math.max(2, nSein(spel.g))); spel.ritWissel = 0;
   $('start').hidden = true; $('aankomst').hidden = true; $('balk').hidden = false; $('bedien').hidden = false; $('rijhendel').hidden = false; tekenHendel(); $('reeks').hidden = false; $('reizigers').hidden = false;
@@ -3533,7 +3569,7 @@ function vertrek(){
 }
 function bezoek(code){ prog.bezocht = prog.bezocht || []; if (!prog.bezocht.includes(code)){ prog.bezocht.push(code); bewaar(); } }
 function aankomst(){
-  spel.modus = 'aangekomen'; spel.v = 0; spel.hendel = 0; spel.deurDoel = 1; spel.q = null; $('vraag').hidden = true;
+  spel.modus = 'aangekomen'; spel.v = 0; spel.hendel = 0; spel.deurDoel = 1; spel.q = null; $('vraag').hidden = true; reizOpen(); spel.wisselCam = true; camKlaar = false;
   const naam = stopNaam(spel.g+1), stop = REIS.stops[spel.g+1], n = nSein(spel.g), L = lesNr(), soort = skillVooruit(0);
   let reisTekst = '';
   if (spel.ritWissel){ spel.reizigers += spel.ritWissel; reisTekst = `In ${naam} stapten ${Math.abs(spel.ritWissel)} reizigers ${spel.ritWissel > 0 ? 'in' : 'uit'}, net als in jouw som. Nu zitten er ${spel.reizigers} in de trein.`; spel.ritWissel = 0; }
@@ -3558,7 +3594,7 @@ function aankomst(){
 }
 function naarStart(){
   spel.pauze = false; $('pauze').hidden = true;
-  spel.modus = 'titel'; spel.mach = null; actie(''); $('mach').hidden = true; $('rhLim').hidden = true; $('melding').style.top = ''; $('melding').hidden = true; spel.q = null; $('vraag').hidden = true; $('aankomst').hidden = true; $('balk').hidden = true; $('bedien').hidden = true; $('rijhendel').hidden = true; $('reeks').hidden = true; $('reizigers').hidden = true;
+  spel.modus = 'titel'; spel.mach = null; spel.deurKlaar = false; spel.wisselCam = false; reizWeg(); actie(''); $('mach').hidden = true; $('rhLim').hidden = true; $('melding').style.top = ''; $('melding').hidden = true; spel.q = null; $('vraag').hidden = true; $('aankomst').hidden = true; $('balk').hidden = true; $('bedien').hidden = true; $('rijhendel').hidden = true; $('reeks').hidden = true; $('reizigers').hidden = true;
   if ('speechSynthesis' in window) speechSynthesis.cancel();
   vulStart(); $('start').hidden = false;
 }
@@ -3582,7 +3618,8 @@ function tekenKaart(){
   const stip = s => `<circle cx="${(s.x/1000).toFixed(1)}" cy="${(-s.y/1000).toFixed(1)}" r="${stops.has(s.code) ? 2.1 : s.ic ? 1.6 : 1.1}" class="${stops.has(s.code) ? 'k-stop' : bezocht.has(s.code) ? 'k-bezocht' : s.ic ? 'k-ic' : 'k-st'}"/>`;
   const label = (s, kl) => { const x = s.x/1000, y = -s.y/1000; return `<text x="${(x + 4).toFixed(1)}" y="${(y + 2).toFixed(1)}" class="${kl}">${s.naam}</text>`; };
   const pin = (s, kl) => `<circle cx="${(s.x/1000).toFixed(1)}" cy="${(-s.y/1000).toFixed(1)}" r="3.6" class="${kl}"/>`;
-  svg.innerHTML = `<path class="k-land" d="${kaartGrens()}"/><path class="k-net" d="${kaartNet()}"/><path class="k-route" d="${route}"/>${NET.ST.map(stip).join('')}`
+  if (!KAART.laag){ svg.innerHTML = `<path class="k-land" d="${kaartGrens()}"/><path class="k-net" d="${kaartNet()}"/><g id="kaartLaag"></g>`; KAART.laag = svg.querySelector('#kaartLaag'); }
+  KAART.laag.innerHTML = `<path class="k-route" d="${route}"/>${NET.ST.map(stip).join('')}`
     + pin(REIS.van, 'k-van') + pin(REIS.naar, 'k-naar') + label(REIS.van, 'k-label') + label(REIS.naar, 'k-label');
 }
 function stationBijKlik(e){
@@ -3593,7 +3630,7 @@ function stationBijKlik(e){
 }
 function zoekStation(tekst){ const t = String(tekst || '').trim().toLowerCase(); if (!t) return null;
   return NET.opNaam.get(t) || NET.ST.find(s => s.naam.toLowerCase().startsWith(t)) || NET.ST.find(s => s.naam.toLowerCase().includes(t)) || null; }
-function wijzigReis(van, naar, soort, voorkeur){ kiesReis(van || REIS.van, naar || REIS.naar, soort === undefined ? REIS.soort : soort, 0, voorkeur); vulStart(); }
+function wijzigReis(van, naar, soort, voorkeur){ kiesReis(van || REIS.van, naar || REIS.naar, soort === undefined ? REIS.soort : soort, 0, voorkeur, true); vulStart(); }
 // Dienstregeling voor in de planner: vertrek over een paar minuten, rijtijd uit de echte afstand.
 function reisTijden(){
   const nu = new Date(), m0 = Math.ceil((nu.getHours()*60 + nu.getMinutes() + 3)/5)*5, v = REIS.soort === 'es' ? 190 : REIS.ic ? 105 : 72;
@@ -3632,7 +3669,7 @@ function vulStart(){
     const wat = k === 0 ? 'Vertrek' : k <= g0 ? 'Gereden' : isMach() ? 'Stopt hier' : SKILLS[skillVooruit(k - 1 - g0)].naam;
     const b = document.createElement('button'); b.setAttribute('aria-current', k === g0 ? 'true' : 'false');
     b.innerHTML = `<span class="stip"><i></i></span><span><span class="h-naam"><span class="h-tijd">${hm(T[k])}</span>${s.naam}${s.kop ? ' <small>kopmaken</small>' : ''}</span><span class="h-vaardig">${wat}</span></span>`;
-    b.onclick = () => { if (k === nStops()) return; prog.reis.g = k; bewaar(); zetTreinOp(k); vulStart(); };
+    b.onclick = () => { if (k === nStops()) return; prog.reis.g = k; bewaar(); vulStart(); wereldLater(); };
     li.appendChild(b); ol.appendChild(li);
   });
   $('kInstap').textContent = `Instappen in ${stopNaam(g0)}`;
@@ -3668,9 +3705,11 @@ function zetStartKnoppen(){
   $('kaart').addEventListener('click', e => { const s = stationBijKlik(e); if (!s) return;
     if (KAART.kies === 'van'){ KAART.kies = 'naar'; wijzigReis(s, s === REIS.naar ? REIS.van : REIS.naar); }
     else { KAART.kies = 'van'; wijzigReis(REIS.van, s); } });
-  for (const [id, kant] of [['iVan', 'van'], ['iNaar', 'naar']]) $(id).addEventListener('change', () => {
-    const s = zoekStation($(id).value); if (!s){ melding('Dat station ken ik niet'); vulStart(); return; }
-    wijzigReis(kant === 'van' ? s : REIS.van, kant === 'naar' ? s : REIS.naar); });
+  for (const [id, kant] of [['iVan', 'van'], ['iNaar', 'naar']]){ const veld = $(id), zet = s => { if (s !== (kant === 'van' ? REIS.van : REIS.naar)) wijzigReis(kant === 'van' ? s : REIS.van, kant === 'naar' ? s : REIS.naar); else vulStart(); };
+    veld.addEventListener('change', () => { const s = zoekStation(veld.value); if (!s){ melding('Dat station ken ik niet'); vulStart(); return; } zet(s); });
+    veld.addEventListener('input', e => { const s = NET.opNaam.get(veld.value.trim().toLowerCase()); if (!s) return;   // suggestie aangetikt (of de hele naam getypt): meteen kiezen, niet wachten tot het veld wordt verlaten
+      if (!e.inputType || e.inputType === 'insertReplacementText'){ zet(s); veld.blur(); } });
+    veld.addEventListener('focus', () => { try { veld.select(); } catch (_) {} }); }
   $('kWissel').onclick = () => wijzigReis(REIS.naar, REIS.van);
   $('kIC').onclick = () => wijzigReis(REIS.van, REIS.naar, 'ic'); $('kSpr').onclick = () => wijzigReis(REIS.van, REIS.naar, 'spr');
   $('kES').onclick = () => { const amsterdam = NET.opCode.get('ASD'), rotterdam = NET.opCode.get('RTD');
@@ -3700,7 +3739,7 @@ for (const ev of ['pointerup', 'pointercancel']) canvas.addEventListener(ev, () 
 canvas.addEventListener('wheel', e => { if (spel.v > 0.5) return; e.preventDefault(); if (!KIJK.aan) startKijken(); KIJK.afstand = clamp(KIJK.afstand*Math.exp(e.deltaY*0.0012), 6, 250); }, {passive:false});
 function camUpdate(dt){
   const voor = trein.delen[0].auto, mid = trein.delen[1].auto, zk = trein.delen[0].zKop;
-  const binnen = spel.modus !== 'titel' && spel.beeld === 'cabine';
+  const binnen = spel.modus !== 'titel' && spel.beeld === 'cabine' && !spel.wisselCam;
   cabine.groep.visible = binnen; trein.delen[0].cabDelen.forEach(m => m.visible = !binnen);
   let fov = 60;
   // rondkijken met muis of vinger zolang de trein stilstaat
@@ -3720,6 +3759,8 @@ function camUpdate(dt){
   if (spel.modus === 'titel'){
     const a = spel.t*0.08; camDoel.copy(voor.localToWorld(tmp.set(Math.sin(a)*7.5, 3.8 + Math.sin(a*0.7)*.5, zk + 13 + Math.cos(a*.6)*4)));
     kijkDoel.copy(voor.localToWorld(tmp.set(0, 2.4, zk - 4)));
+  } else if (spel.wisselCam){   // op het perron: kijken hoe de reizigers uit- en instappen
+    const sm = camera.aspect < 1; camDoel.copy(voor.localToWorld(tmp.set(-(sm ? 6.4 : 5.6), 3.5, zk + (sm ? 7 : 3)))); kijkDoel.copy(voor.localToWorld(tmp.set(-2.1, 2.3, zk - (sm ? 16 : 24))));
   } else if (binnen){
     const cp = CAB[trein.type];
     camera.position.copy(voor.localToWorld(tmp.set(0, cp.y, zk + cp.z)));
@@ -3736,6 +3777,46 @@ function camUpdate(dt){
   const nu = voor.localToWorld(new THREE.Vector3(0, 0, zk)); if (camKlaar && spel.camP && nu.distanceTo(spel.camP) < 40){ const mee = nu.clone().sub(spel.camP); camera.position.add(mee); kijkNu.add(mee); } spel.camP = nu;
   camera.position.lerp(camDoel, k); kijkNu.lerp(kijkDoel, camKlaar ? 1 - Math.exp(-dt*8) : 1); camera.lookAt(kijkNu); camKlaar = true;
   if (camera.fov !== fov){ camera.fov = fov; camera.updateProjectionMatrix(); }
+}
+
+/* ---------- reizigers die uit- en instappen ---------- */
+const REIZ = {n:LICHT ? 16 : 28, L:[], im:null, st:-1, tel:0}, REIZ_RIJ = [4,5,7,10];
+function deurPerron(d){ const u = d.userData, a = trein.delen.find(q => { let o = d; while (o && o !== q.auto) o = o.parent; return !!o; }), w = new THREE.Vector3(); d.updateWorldMatrix(true, false); if (a){ d.parent.getWorldPosition(w); a.auto.worldToLocal(w); } u.perron = !a || w.x < 0; u.wagen = a; return u.perron; }
+function reizMaak(){ if (REIZ.im || !FOTO || !FIG.mens.mat) return; const F = FIG.mens, geo = BOOM_G.clone(), im = new THREE.InstancedMesh(geo, F.mat, REIZ.n); REIZ.a = new THREE.InstancedBufferAttribute(new Float32Array(REIZ.n*4), 4); REIZ.a.setUsage(THREE.DynamicDrawUsage); geo.setAttribute('aB', REIZ.a);
+  im.frustumCulled = false; im.count = 0; scene.add(im); REIZ.im = im; const sh = new THREE.InstancedMesh(geo, F.schaduw, REIZ.n); sh.instanceMatrix = im.instanceMatrix; sh.frustumCulled = false; sh.renderOrder = 1; sh.count = 0; scene.add(sh); REIZ.sh = sh; }
+function reizDeuren(){   // de deuren aan de perronkant: plek, richting naar buiten en richting langs de trein
+  plaatsEenheid(trein, spel.s, 1, 0); const D = [], gezien = new Set(), kop = trein.delen[0].auto.localToWorld(new THREE.Vector3(0, 0, trein.delen[0].zKop));
+  for (const d of trein.deuren){ const u = d.userData; if (u.perron === undefined) deurPerron(d); if (!u.perron || !u.wagen || gezien.has(d.parent)) continue; gezien.add(d.parent);
+    const p = d.parent.getWorldPosition(new THREE.Vector3()), o = u.wagen.auto.localToWorld(new THREE.Vector3()), n = u.wagen.auto.localToWorld(new THREE.Vector3(-1,0,0)).sub(o).setY(0).normalize(), t = u.wagen.auto.localToWorld(new THREE.Vector3(0,0,1)).sub(o).setY(0).normalize();
+    D.push({x:p.x, z:p.z, nx:n.x, nz:n.z, tx:t.x, tz:t.z, ds:Math.hypot(p.x - kop.x, p.z - kop.z), uit:0, inn:0}); }
+  return D; }
+function reizWacht(sStop, st){   // wachtende reizigers lopen wat heen en weer op de plek waar de trein straks staat
+  reizMaak(); if (!REIZ.im) return; REIZ.st = st; REIZ.L.length = 0; REIZ.sStop = sStop; if (st >= nStops()) return;
+  const D = reizDeuren(); if (!D.length) return; const r = Math.random, kant = trein.delen[0].auto.worldToLocal(naast(spel.s, 3)).x < 0 ? 1 : -1, n = Math.min(Math.round(REIZ.n*.5), D.length*3);
+  for (let i = 0; i < n; i++){ const d = D[i % D.length], s = sStop - d.ds + (r() - .5)*6, off = kant*(3.3 + r()*2.4), p = naast(s, off, 1.62);
+    REIZ.L.push({x:p.x, z:p.z, s, off, rij:REIZ_RIJ[REIZ.tel++ % 4], sch:.9 + r()*.14, w:r(), yaw:r()*6.28, snel:.5 + r()*.3, pad:[], t0:r()*3, doel:'wacht', zicht:true, krimp:1}); } }
+function reizOpen(alleenIn){   // deuren open: eerst uitstappen, dan instappen
+  reizMaak(); if (!REIZ.im) return; const D = reizDeuren(); if (!D.length) return; const r = Math.random, L = REIZ.L, eind = spel.g + 1 >= nStops() && !alleenIn;
+  if (!alleenIn){ const n = Math.min(REIZ.n - L.length, eind ? D.length*3 : D.length*2); for (let i = 0; i < n; i++){ const d = D[(i*3 + 1) % D.length], k = d.uit++, lang = (r() < .5 ? -1 : 1)*(14 + r()*30), ver = 2.6 + r()*3.6, zij = (r() - .5)*.5;
+      L.push({x:d.x - d.nx*.5, z:d.z - d.nz*.5, rij:REIZ_RIJ[REIZ.tel++ % 4], sch:.9 + r()*.14, w:r(), yaw:Math.atan2(d.nx, d.nz), snel:1.15 + r()*.35, t0:1.4 + k*.6 + r()*.3, doel:'uit', zicht:false, krimp:1,
+        pad:[{x:d.x + d.nx*1.5 + d.tx*zij, z:d.z + d.nz*1.5 + d.tz*zij}, {x:d.x + d.nx*ver + d.tx*lang, z:d.z + d.nz*ver + d.tz*lang}]}); } }
+  for (const p of L){ if (p.doel !== 'wacht') continue; let d = null, b = 1e9; for (const q of D){ const a = Math.hypot(q.x - p.x, q.z - p.z) + q.inn*5; if (a < b){ b = a; d = q; } } const k = d.inn++, af = Math.hypot(d.x - p.x, d.z - p.z), zij = (r() - .5)*.5;
+    p.doel = 'in'; p.t0 = 1.5 + d.uit*.6 + .4 + k*.6 + r()*.3; p.snel = clamp(af/7, 1.15 + r()*.3, 3.4); p.pad = [{x:d.x + d.nx*1.4 + d.tx*zij, z:d.z + d.nz*1.4 + d.tz*zij}, {x:d.x - d.nx*.5, z:d.z - d.nz*.5}]; } }
+const reizBezig = () => REIZ.L.some(p => p.doel === 'in' || p.doel === 'uit' && (p.t0 > 0 || p.pad.length > 1));
+function reizAf(){ for (const p of REIZ.L){ if (p.doel === 'in'){ p.doel = 'laat'; p.pad.length = 0; p.t0 = 0; } else if (p.doel === 'uit' && p.pad.length > 1) p.zicht = false, p.doel = 'weg', p.pad.length = 0; } }   // deuren dicht: wie er nog niet in is, blijft staan
+function reizWeg(){ REIZ.L.length = 0; REIZ.st = -1; if (REIZ.im){ REIZ.im.count = 0; REIZ.sh.count = 0; } }
+const REIZ_M = new THREE.Matrix4(), REIZ_Q = new THREE.Quaternion(), REIZ_P = new THREE.Vector3(), REIZ_S = new THREE.Vector3();
+function reizUpdate(dt){
+  if (!REIZ.im) return; const L = REIZ.L, a = REIZ.a.array, F = FIG.mens; if (!L.length){ if (REIZ.im.count){ REIZ.im.count = 0; REIZ.sh.count = 0; } return; }
+  if (REIZ.sStop !== undefined && Math.abs(spel.s - REIZ.sStop) > 420 && spel.v > 5){ reizWeg(); return; }
+  L.forEach((p, i) => { let loopt = false;
+    if (p.t0 > 0) p.t0 -= dt; else if (p.pad.length){ if (p.doel === 'uit') p.zicht = true; const d = p.pad[0], dx = d.x - p.x, dz = d.z - p.z, l = Math.hypot(dx, dz), st = p.snel*dt; loopt = true;
+      if (l <= st){ p.x = d.x; p.z = d.z; p.pad.shift(); if (!p.pad.length){ if (p.doel === 'in'){ p.zicht = false; p.doel = 'binnen'; } else if (p.doel === 'uit') p.doel = 'weg'; else if (p.doel === 'wacht') p.t0 = .6 + Math.random()*2.5; } }
+      else { p.x += dx/l*st; p.z += dz/l*st; p.yaw = Math.atan2(dx, dz); } }
+    else if (p.doel === 'wacht'){ const q = naast(p.s + (Math.random() - .5)*5, p.off + (Math.random() - .5)*1.2, 0, REIZ_P); p.pad.push({x:q.x, z:q.z}); }
+    else if (p.doel === 'weg' && p.zicht){ p.krimp -= dt*2; if (p.krimp <= 0) p.zicht = false; }
+    const k = p.zicht ? p.sch*Math.max(0, p.krimp) : 0; REIZ.im.setMatrixAt(i, REIZ_M.compose(REIZ_P.set(p.x, 1.62, p.z), REIZ_Q, REIZ_S.set(F.b*k, F.h*k, 1))); a.set([p.rij, p.yaw/.7853982, loopt ? -1 : 0, p.w], i*4); });
+  REIZ.im.count = L.length; REIZ.sh.count = /boog|hal|golf/.test(kapSoort(stationBij(spel.s)) || '') ? 0 : L.length; REIZ.im.instanceMatrix.needsUpdate = true; REIZ.a.needsUpdate = true;
 }
 
 /* ---------- hoofdlus ---------- */
@@ -3760,12 +3841,14 @@ function update(dt){
   // deuren
   spel.deurOpen += clamp((spel.deurDoel||0) - spel.deurOpen, -dt*0.8, dt*0.8);
   for (const d of trein.deuren){ const u = d.userData;   // alleen de deuren aan de perronkant gaan open
-    if (u.perron === undefined){ const a = trein.delen.find(q => { let o = d; while (o && o !== q.auto) o = o.parent; return !!o; }), w = new THREE.Vector3(); let g = d; g.updateWorldMatrix(true, false); g = d.parent; if (a){ g.getWorldPosition(w); a.auto.worldToLocal(w); } u.perron = !a || w.x < 0; }
+    if (u.perron === undefined) deurPerron(d);
     d.position.z = u.z0 + Math.sign(u.z0)*0.6*(u.perron ? spel.deurOpen : 0); }
   werkStukkenBij(false); werkGebouwenBij();
   plaatsEenheid(trein, spel.s, 1, 0);
+  if (spel.modus === 'rijden' && REIS){ const dS = (DIENST ? DIENST.delen[spel.g].B : REIS.S[spel.g+1]) - spel.s; if (dS < 330 && dS > 40 && REIZ.st !== spel.g + 1) reizWacht(spel.s + dS, spel.g + 1); }
+  reizUpdate(dt);
   for (const w of trein.wielen) w.rotation.x += spel.v*dt/0.46;
-  if (cabine.hendel) cabine.hendel.rotation.x = -0.5 + spel.hendel/maxKmu()*1.0;
+  if (cabine.hendel) cabine.hendel.rotation.x = echt() ? -0.5 + (clamp(spel.kracht || 0, -100, 100) + 100)/200 : -0.5 + spel.hendel/maxKmu()*1.0;
   // tegenligger op het andere spoor
   if (spel.modus === 'rijden'){
     spel.tegenTijd -= dt;
@@ -3799,8 +3882,8 @@ function update(dt){
   // scherm
   if (spel.modus === 'rijden' || spel.modus === 'aangekomen'){
     const kmu = Math.round(spel.v*3.6); if (kmu !== UIT.kmu){ UIT.kmu = kmu; $('bKmu').textContent = kmu; }
-    const fs = spel.modus + (spel.mach ? spel.mach.fase : ''); if (fs !== UIT.fase || spel.hendel !== UIT.hendel || maxKmu() !== UIT.hmax || trein.type !== UIT.hendelType){ UIT.fase = fs; UIT.hendel = spel.hendel; UIT.hmax = maxKmu(); $('bHendel').textContent = spel.hendel ? `hendel ${spel.hendel}` : spel.modus === 'rijden' && !(DIENST && spel.mach && spel.mach.fase !== 'rijden') ? 'hendel 0: geef gas' : 'hendel 0'; tekenHendel(); }
-    $('rhEcht').style.bottom = clamp(spel.v*3.6/TT().vmax, 0, 1)*100 + '%';
+    const fs = spel.modus + (spel.mach ? spel.mach.fase : ''); if (fs !== UIT.fase || spel.hendel !== UIT.hendel || spel.kracht !== UIT.kracht || maxKmu() !== UIT.hmax || hendelSoort() !== UIT.hendelType){ UIT.fase = fs; UIT.hendel = spel.hendel; UIT.kracht = spel.kracht; UIT.hmax = maxKmu(); $('bHendel').textContent = echt() ? (spel.kracht > 0 ? `trekken ${spel.kracht}%` : spel.kracht <= -150 ? 'snelrem' : spel.kracht < 0 ? `remmen ${-spel.kracht}%` : 'uitrollen') : spel.hendel ? `hendel ${spel.hendel}` : spel.modus === 'rijden' && !(DIENST && spel.mach && spel.mach.fase !== 'rijden') ? 'hendel 0: geef gas' : 'hendel 0'; tekenHendel(); }
+    if ($('rhEcht').hidden !== echt()) $('rhEcht').hidden = echt(); $('rhEcht').style.bottom = clamp(spel.v*3.6/TT().vmax, 0, 1)*100 + '%';
     if ($('rijhendel').hidden !== $('bedien').hidden) $('rijhendel').hidden = $('bedien').hidden;
     $('bVoortgang').style.width = clamp((spel.s - REIS.S[spel.g])/(REIS.S[spel.g+1] - REIS.S[spel.g])*100, 0, 100) + '%';
     document.querySelectorAll('.b-sein').forEach(e => e.classList.toggle('groen', seinIs(+e.dataset.id) === 'groen'));
@@ -3841,7 +3924,7 @@ function regelKwaliteit(nu){ const f = nu - KW.vorig; KW.vorig = nu; if (documen
   if (fps < 27){ KW.goed = 0; if (++KW.laag < 2 || KW.stap > 3) return; KW.laag = 0; KW.stap++; if (KW.net) KW.wacht = Math.min(60, KW.wacht*3); KW.net = false; }
   else { KW.laag = 0; if (fps < 50 || !KW.stap || ++KW.goed < KW.wacht) return; KW.stap--; KW.goed = 0; KW.net = true; }
   renderer.setPixelRatio(Math.max(.7, KW.basis*[1,.82,.68,.58,.5][KW.stap])); renderer.setSize(maatW, maatH, false); const sch = KW.stap < 3; if (zon.castShadow !== sch) zon.castShadow = sch; }
-function lus(nu){ const dt = Math.min(0.1, (nu - laatst)/1000); laatst = nu; update(dt); render(); regelKwaliteit(nu); requestAnimationFrame(lus); }
+function lus(nu){ if (spel.modus === 'titel' && nu - laatst < 30){ requestAnimationFrame(lus); return; } const dt = Math.min(0.1, (nu - laatst)/1000); laatst = nu; if (!WERELD.open) update(dt); render(); regelKwaliteit(nu); requestAnimationFrame(lus); }
 
 /* =========================================================
    Bediening
@@ -3851,11 +3934,13 @@ addEventListener('keydown', e => {
   if (e.key === 'Escape' && (spel.pauze || spel.modus === 'rijden')){ zetPauze(!spel.pauze); return; } if (spel.pauze) return;
   if (e.key >= '0' && e.key <= '9') typ(e.key);
   else if (e.key === 'Backspace') typ('wis');
+  else if (e.key === 'Enter' && e.target && e.target.tagName === 'INPUT' && e.target.closest('.planner')){ e.target.blur(); }
+  else if (e.target && e.target.tagName === 'INPUT' && e.target.closest('.planner')){}
   else if (e.key === 'Enter'){ if (!$('aankomst').hidden) $('aVerder').click(); else if (!$('start').hidden) $('kInstap').click(); else if (DIENST){ if (e.target !== $('kActie')) doeActie(); } else if (spel.uitleg) volgendeStap(); else typ('ok'); }
   else if (e.key === 'h' || e.key === 'H') toeterDruk();
   else if (e.key === ' ' && DIENST && !$('kActie').hidden){ e.preventDefault(); if (!e.repeat) doeActie(); }
-  else if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W'){ e.preventDefault(); zetHendel(spel.hendel + 5); }
-  else if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S'){ e.preventDefault(); zetHendel(spel.hendel - 5); }
+  else if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W'){ e.preventDefault(); stuur(5); }
+  else if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S'){ e.preventDefault(); stuur(-5); }
   else if (e.key === 'c' || e.key === 'C') wisselBeeld();
   else if (e.key === 'i' || e.key === 'I'){ const gl = renderer.getContext(); melding(`Beeld ${canvas.width}×${canvas.height} · ${renderer.info.render.calls} tekeningen · WebGL ${gl.isContextLost() ? 'weg' : 'ok'}`); }   // info voor foutzoeken
 });
@@ -3863,27 +3948,32 @@ function wisselBeeld(){ spel.beeld = BEELDEN[(BEELDEN.indexOf(spel.beeld)+1) % B
 $('kBeeld').onclick = wisselBeeld; $('kToeter').onclick = toeterDruk; $('kActie').onclick = doeActie; $('kReken').onclick = () => kiesRol('reken'); $('kMach').onclick = () => kiesRol('machinist'); document.querySelectorAll('#niveau button').forEach(b => b.onclick = () => kiesRol(null, +b.dataset.n));
 for (const [id, d] of [['kHarder', 10], ['kZachter', -10]]){
   let iv = 0; const knop = $(id), stop = () => clearInterval(iv);
-  knop.addEventListener('pointerdown', e => { e.preventDefault(); zetHendel(spel.hendel + d); stop(); iv = setInterval(() => zetHendel(spel.hendel + d/2), 160); });
+  knop.addEventListener('pointerdown', e => { e.preventDefault(); stuur(d); stop(); iv = setInterval(() => stuur(d/2), echt() ? 230 : 160); });
   for (const ev of ['pointerup','pointerleave','pointercancel']) knop.addEventListener(ev, stop);
 }
-$('kStop').onclick = () => zetHendel(0);
+$('kStop').onclick = () => echt() ? zetKracht(-150) : zetHendel(0);
 // de hendel zelf: slepen of klikken op de baan zet de snelheid
 { const baan = $('rhBaan');
-  const naarHendel = e => { const r = baan.getBoundingClientRect(); zetHendel(clamp((r.bottom - e.clientY)/r.height, 0, 1)*TT().vmax); };
+  const naarHendel = e => { const r = baan.getBoundingClientRect(), f = clamp((r.bottom - e.clientY)/r.height, 0, 1); if (echt()){ const k = (f*2 - 1)*100; zetKracht(Math.abs(k) < 9 ? 0 : k); } else zetHendel(f*TT().vmax); };
   baan.addEventListener('pointerdown', e => { e.preventDefault(); try { baan.setPointerCapture(e.pointerId); } catch (_) {} baan.dataset.sleep = '1'; naarHendel(e); });
   baan.addEventListener('pointermove', e => { if (baan.dataset.sleep) naarHendel(e); });
   for (const ev of ['pointerup', 'pointercancel']) baan.addEventListener(ev, () => { delete baan.dataset.sleep; });
-  baan.addEventListener('keydown', e => { if (e.key === 'ArrowUp' || e.key === 'ArrowRight'){ e.preventDefault(); e.stopPropagation(); zetHendel(spel.hendel + 5); } else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft'){ e.preventDefault(); e.stopPropagation(); zetHendel(spel.hendel - 5); } }); }
+  baan.addEventListener('keydown', e => { if (e.key === 'ArrowUp' || e.key === 'ArrowRight'){ e.preventDefault(); e.stopPropagation(); stuur(5); } else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft'){ e.preventDefault(); e.stopPropagation(); stuur(-5); } }); }
+const hendelSoort = () => (echt() ? 'echt ' : '') + trein.type;
 function tekenHendel(){
-  const vm = TT().vmax, max = maxKmu(), stap = vm > 200 ? 50 : 20;
-  if (UIT.hendelType !== trein.type){ UIT.hendelType = trein.type; let h = '';
+  const vm = TT().vmax, max = maxKmu(), stap = vm > 200 ? 50 : 20, E = echt();
+  if (UIT.hendelType !== hendelSoort()){ $('rijhendel').classList.toggle('echt', E); $('kHarder').querySelector('span').textContent = E ? 'Trekken' : 'Harder'; $('kZachter').querySelector('span').textContent = E ? 'Remmen' : 'Zachter'; $('kStop').textContent = E ? 'Snelrem' : 'Stop'; $('kStop').title = E ? 'Snelremming' : 'Hendel op 0'; $('rhVul').style.bottom = ''; $('rhVul').classList.remove('rem'); }
+  if (E){ if (UIT.hendelType !== hendelSoort()){ UIT.hendelType = hendelSoort(); $('rhStreepjes').innerHTML = [[100,'T'],[75,'50'],[50,'0'],[25,'50'],[0,'R']].map(([y, t]) => `<i style="bottom:${y}%">${t}</i>`).join(''); $('rhSlot').hidden = true; }
+    const k = clamp(spel.kracht || 0, -100, 100), y = (k + 100)/2, vul = $('rhVul'); vul.style.bottom = Math.min(50, y) + '%'; vul.style.height = Math.abs(y - 50) + '%'; vul.classList.toggle('rem', k < 0); $('rhGreep').style.bottom = y + '%';
+    $('rhWaarde').textContent = spel.kracht <= -150 ? 'SR' : k > 0 ? 'T' + k : k < 0 ? 'R' + -k : '0'; $('rhBaan').setAttribute('aria-valuenow', k); return; }
+  if (UIT.hendelType !== hendelSoort()){ UIT.hendelType = hendelSoort(); let h = '';
     for (let v = 0; v <= vm; v += stap) h += `<i style="bottom:${v/vm*100}%">${v}</i>`; $('rhStreepjes').innerHTML = h; $('rhBaan').setAttribute('aria-valuemax', vm); }
   $('rhSlot').style.height = (1 - max/vm)*100 + '%'; $('rhSlot').hidden = max >= vm;
   $('rhVul').style.height = spel.hendel/vm*100 + '%'; $('rhGreep').style.bottom = spel.hendel/vm*100 + '%';
   $('rhWaarde').textContent = spel.hendel; $('rhBaan').setAttribute('aria-valuenow', spel.hendel);
 }
 $('kHulp').onclick = toonHulp; $('kStap').onclick = volgendeStap;
-$('kInstap').onclick = () => { geluidAan(); zetTreinOp(prog.reis.g || 0); camKlaar = false; vertrek(); };
+$('kInstap').onclick = () => { geluidAan(); if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); bouwWereld(); zetTreinOp(prog.reis.g || 0); camKlaar = false; vertrek(); };
 $('aVerder').onclick = () => { geluidAan(); if (spel.g + 1 >= nStops()){ naarStart(); return; } spel.g++; spel.segGoed = 0; seinIdsVan(spel.g).forEach(id => zetSein(id,'wacht')); vertrek(); };
 $('aStop').onclick = naarStart; $('kMenu').onclick = () => zetPauze(true); $('kVerder').onclick = () => zetPauze(false); $('kStoppen').onclick = () => { zetPauze(false); naarStart(); };
 function zetPauze(aan){ if (aan && spel.modus !== 'rijden'){ if (spel.modus === 'aangekomen') naarStart(); return; } spel.pauze = aan; $('pauze').hidden = !aan; if (aan){ $('pTekst').textContent = `Je bent onderweg naar ${stopNaam(spel.g + 1)}.`; $('kVerder').focus(); if ('speechSynthesis' in window) speechSynthesis.cancel(); } else laatst = performance.now(); if (master) master.gain.value = aan ? 0 : prog.geluid ? VOLUME : 0; }
@@ -3901,7 +3991,7 @@ await testBag();
   if (!kiesReis(van, naar, r.soort || (r.ic === false ? 'spr' : 'ic'), r.g || 0, r.trein)) kiesReis(NET.opNaam.get('den haag centraal'), NET.opNaam.get('amersfoort centraal'), 'ic'); }
 zetStartKnoppen(); spel.modus = 'titel'; $('laden').hidden = true; vulStart(); $('start').hidden = false;
 requestAnimationFrame(lus);
-window.__rt = { update, geluid:{GL, geluidAan, geluidUpdate, deurKlank, fluit, gong, goedGeluid, zachtGeluid, toeter, overwegBel, vogel, atbBel, klok(t){ proefKlok = t; }, ac:() => ac, los(){ ac = null; proefKlok = null; }}, KW, M, U, zetSfeer, streek, brugIn, BRUG, dienst:() => DIENST, sein:seinIs, kiesRol, doeActie, toeterDruk, zetHendel, spel, prog, GEN, renderer, THREE, M, camera, scene, NET, GEBOUWEN, reis:() => REIS, bag:() => BAG_WERKT, kiesReis, padOp, vraag(skill){ spel.testSkill = skill; spel.q = null; $('vraag').hidden = true; spel.ritSein = 99; stelVraag(volgendSein().id); return spel.q; }, hulp(){ spel.hulpVanaf = 0; zetHulpKnop(); toonHulp(); }, stap(sec = 1, fps = 30){ for (let i=0;i<sec*fps;i++) update(1/fps); render(); return {modus:spel.modus, s:Math.round(spel.s), kmu:Math.round(spel.v*3.6), q:spel.q && spel.q.tokens}; },
+window.__rt = { update, zetKracht, geluid:{GL, geluidAan, geluidUpdate, deurKlank, fluit, gong, goedGeluid, zachtGeluid, toeter, overwegBel, vogel, atbBel, klok(t){ proefKlok = t; }, ac:() => ac, los(){ ac = null; proefKlok = null; }}, KW, M, U, zetSfeer, streek, brugIn, BRUG, dienst:() => DIENST, sein:seinIs, kiesRol, doeActie, toeterDruk, zetHendel, zetKracht, spel, prog, GEN, renderer, THREE, M, camera, scene, NET, GEBOUWEN, reis:() => REIS, bag:() => BAG_WERKT, kiesReis, padOp, vraag(skill){ spel.testSkill = skill; spel.q = null; $('vraag').hidden = true; spel.ritSein = 99; stelVraag(volgendSein().id); return spel.q; }, hulp(){ spel.hulpVanaf = 0; zetHulpKnop(); toonHulp(); }, stap(sec = 1, fps = 30){ for (let i=0;i<sec*fps;i++) update(1/fps); render(); return {modus:spel.modus, s:Math.round(spel.s), kmu:Math.round(spel.v*3.6), q:spel.q && spel.q.tokens}; },
   antwoord(goed = true){ if (!spel.q) return null; spel.invoer = String(goed ? spel.q.ans : spel.q.ans + 1); controleer(); return spel.q; }, typ, vertrek:() => $('kInstap').click(), beeld(b){ spel.beeld = b; camKlaar = false; },
   foto(x, y, z, lx, ly, lz){ spel.vasteCam = x === undefined ? null : {x, y, z, lx, ly, lz}; update(0.02); render(); } };
 </script>
