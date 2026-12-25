@@ -645,12 +645,13 @@ const NET = (() => {
   }
   const hoekVerschil = (a, b) => Math.abs(((b - a) % (2*Math.PI) + 3*Math.PI) % (2*Math.PI) - Math.PI);
   // kortste route over gerichte sporen: geen scherpe bochten op wissels, kopmaken alleen op een station (6 km straf)
-  function route(van, naar){
+  // een intercity rijdt liever om dan over een lijn zonder bovenleiding (daar telt elke meter voor 1,6)
+  function route(van, naar, ic){ const kost = j => L[j].len*(ic && /[cd]/.test(LSOORT[j]) ? 1.6 : 1);
     const doel = new Set(naar.ks), vorige = new Map(), heap = [];
     const push = e => { heap.push(e); let i = heap.length - 1; while (i > 0){ const o = (i - 1) >> 1; if (heap[o][0] <= heap[i][0]) break; [heap[o], heap[i]] = [heap[i], heap[o]]; i = o; } };
     const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length){ heap[0] = last; let i = 0; for (;;){ const a = 2*i+1, b = a+1; let m = i;
       if (a < heap.length && heap[a][0] < heap[m][0]) m = a; if (b < heap.length && heap[b][0] < heap[m][0]) m = b; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } } return top; };
-    for (const s of van.ks) for (const [i, r] of uit.get(s) || []) push([L[i].len, i, r, null, kop(i, r, false)]);
+    for (const s of van.ks) for (const [i, r] of uit.get(s) || []) push([kost(i), i, r, null, kop(i, r, false)]);
     while (heap.length){
       const [w, i, r, pv, hs] = pop(), key = i*2 + (r > 0 ? 0 : 1);
       if (vorige.has(key)) continue; vorige.set(key, pv);
@@ -660,10 +661,10 @@ const NET = (() => {
       const station = opKnoop.has(kn);
       for (const [j, r2] of uit.get(kn) || []){
         if (vorige.has(j*2 + (r2 > 0 ? 0 : 1))) continue;
-        if (j === i){ if (KEER.has(kn) || station) push([w + 6000 + L[j].len, j, r2, [i, r], kop(j, r2, false)]); continue; }
+        if (j === i){ if (KEER.has(kn) || station) push([w + 6000 + kost(j), j, r2, [i, r], kop(j, r2, false)]); continue; }
         const h2 = kop(j, r2, false); let extra = 0;
         if (hin !== null && h2 !== null && hoekVerschil(hin, h2) > Math.PI/2){ if (!station) continue; extra = 6000; }
-        push([w + extra + L[j].len, j, r2, [i, r], h2 !== null ? h2 : hin]);
+        push([w + extra + kost(j), j, r2, [i, r], h2 !== null ? h2 : hin]);
       }
     }
     return null;
@@ -692,18 +693,30 @@ const ES_STATIONS = new Set(['ASD', 'SHL', 'RTD']);   // de Eurostar stopt in Ne
 const treinVoorSoort = (soort, voorkeur) => soort === 'spr' ? 'sng' : soort === 'es' ? 'e320' : (voorkeur === 'virm' ? 'virm' : 'icm');
 // Lansingerland-Zoetermeer: de perrons liggen onder het brede viaduct met de RandstadRail-halte
 const STATIONPLEK = {LLZM:[95420, 450669], HLMS:[106313, 488580, 55]};   // een derde getal: het punt is het midden van het perron, de trein stopt zoveel meter verder
+// Per lijn uit NETWERK (zelfde volgorde): a dubbelspoor met draad, b enkelspoor met draad, c dubbelspoor zonder draad, d enkelspoor zonder draad; het getal is het aantal keren. OpenStreetMap, tools/haal_lijnsoort.py
+const LIJNSOORT = 'a33da3ba25ba192b2a161c2aca2cac2a22b2a120ba81ba17ba3ba12ba6b2a3b2a56ba5ba2ba3ba59b3a9bababa6b4a4b4aba2ba2bab5a4b2a9baba10ba2ba49c2dacad2cdc3dc2d3c6dc5d4cdc2d4b3c3da36ba3ca22b2a4b3a22babab6da60dac4dc5dc8a7da88da9dada5dc5ac7dc4dc4da155ca11ba257ca17d2b2a9bda56ba3ba43baba4ba4ba6daba25b5a3b3a23ba19b2aba4b2a8b2a10ba7ba4b2a72ba4ba7b2a18ba2ba15ba7ba2ba2ba2b3aba12b6a104b2a45ba9ba45bab4a47babababababa6b2a10b3a4ba5bababababababa13ba9b2a52ca6ba2b5a23b3a5bab5a4b3a14ba2b2a79ba172b2a15ba32ba103ba36ba56ba7b2a22b4a14bab2a14ba25ba44b5abab6ababa13b9a42ba3c2a13ba4b2a34b10aba34b3a179b2a5b2aba82c3a49b4a16ba184ba50ba7ba9ba4ba174ba50ba19ba21b5dba21ba2ba13ba11c4a5b4a4c5d4c2dac2db4c4a18c3a3ca3c2a2ca3ba5c2ba5cac2aca41ba14ba18c2ac2da9c2a90b2a20b2a16ba7b2a146b6a64ba12babab2a13ba2ba34c2a6c2ac2a4c2aca49ca9cb4a17b2a3ba6b2a2ba5ca15ca12ba4ba5ba4b3a25b3a95ba3ba60b5a5ba3ba7b2a3b3a7b2a19ba4b3a5ba9ba2ba38b2a4b2a10ba8ba13ba12ca22b6a3b2ab2a3b2adc5ac3dc7dc6a15baba2ba7ba6ba10b2a29ba12b2db3abd2b2abdbd8bd4b2d2b3d3ad2bdb2d2bda18ba90c9d2c9d2cac3d5c10dc5dac6d6a5da10db2ababa4bda3ca3dc2dcda17ca2c2a5c2a6d2cd2a75ba3ba16dacac2da12ba3ba40ba6ba11ba30b2a6c3ac3dc6dc6dc6a3ba18dc3a9ba8d3a4da13dad2a21d2ba3dca2b2da3d2a7dab2a13cda19ca19b2ab3a4b2a4ba10baba7ba10b4a2b3a43d7a2c5dac5d4c7dacada5ba8dc5dc4dc4d3a2d2a6da26dcba2da16ba10ba5b5dba12ba48ba16ba96ba6c4a5da2c2a2ca21ca5ba24c4d2cdc9a26c3dc8a2ca8dac2adcac4a3c2ac6a2c2ac4a3c6acdc12a2bada4c6a4ca4c15ac7dc6ac3ac3ac3ac3dc5dc8dadc4dc4d2c4dc2d21a9ba4baba2b3aba9b2a12d2c7ada2dada8da2ba4b3a15baba9b2a2ba9ca5bda63c2a4b2aba9b3a2ba12ba8c7dac14d2c11d2c6d2c5dc4d5c2d2cdc2d5ad3', LSOORT = LIJNSOORT.replace(/([a-d])(\d+)/g, (m, k, n) => k.repeat(+n));
+// waar op de spelbaan ligt maar een spoor (enkel) en waar hangt geen bovenleiding (kaal)? Lijsten van [begin, eind]. Bij een station geldt wat er bij het perron ligt.
+function baanVakken(reis, vak){ const n0 = -600, st = 20, N = Math.ceil((reis.lengte + 1200)/st), op = r => { for (const v of vak) if (r <= v[1]) return v[2]; return vak[vak.length-1][2]; };
+  // bij Amsterdam Amstel en op korte stukjes (onder 950 m) mist de kaart het tweede spoor: dan blijft het dubbelspoor
+  const asa = reis.stops.findIndex(q => q.code === 'ASA'), lijst = (toets, min, eind) => { const V = Array.from({length:N}, (_, i) => toets.test(op(reis.rVan(n0 + i*st)))); reis.S.forEach((S, k) => { let t = 0; for (let d = -100; d <= 100; d += 20) t += toets.test(op(clamp(reis.stops[k].r + d, 0, reis.Rtot))) ? 1 : -1; for (let i = 0; i < N; i++){ const x = n0 + i*st - S; if (x >= -380 && x <= 100 || k === 0 && x < 0 || k === reis.S.length - 1 && x > 0) V[i] = t > 0 && !(eind && op(reis.stops[k].r) === 'b' && reis.stops[k].st.ks.some(q => NET.L.some((l, j) => (l.a === q || l.b === q) && LSOORT[j] === 'a'))); } });   // komt er dubbelspoor met draad bij het station, dan heeft het twee perrons
+    const runs = () => { const R = []; for (let i = 0; i < N; i++) if (i && V[i] === V[i-1]) R[R.length-1][1] = i + 1; else R.push([i, i + 1, V[i]]); return R; }; for (const wat of [true, false]) for (const [a, b, v] of runs()) if (v === wat){ const x = Math.max(0, n0 + a*st), y = Math.min(reis.lengte, n0 + b*st), S = reis.S[asa]; if ((b - a)*st < min && a > 0 && b < N || v && eind && (a > 0 || b < N) && (y - x < eind || asa >= 0 && S >= x && S <= y)) V.fill(!v, a, b); }
+    return runs().filter(q => q[2]).map(([a, b]) => [a ? n0 + a*st : -1e6, b < N ? n0 + b*st : 1e6]); };
+  reis.enkel = lijst(/[bd]/, 400, 950); reis.kaal = lijst(/[cd]/, 600); }
+const inVak = (L, s) => { if (L) for (const [a, b] of L) if (s >= a && s < b) return true; return false; }, enkelOp = s => !!(FOTO && REIS && inVak(REIS.enkel, s)), kaalOp = s => !!(FOTO && REIS && inVak(REIS.kaal, s));
+// de delen van [a, b] die niet in de lijst vallen
+const buitenVak = (L, a, b) => { const U = []; for (const [x, y] of L || []){ if (y <= a || x >= b) continue; if (x > a) U.push([a, x]); a = y; } if (a < b) U.push([a, b]); return U; };
 function maakReis(van, naar, soort, treinType){
   if (typeof soort === 'boolean') soort = soort ? 'ic' : 'spr';
   const ic = soort !== 'spr'; treinType = treinType || treinVoorSoort(soort); SIGSP = TREINEN[treinType].sein;
-  const pad = NET.route(van, naar); if (!pad) return null;
-  const L = NET.L, pts = [], passages = [{st:van, r:0}], keer = [];
+  const pad = NET.route(van, naar, ic); if (!pad) return null;
+  const L = NET.L, pts = [], passages = [{st:van, r:0}], keer = [], vak = [];
   let r = 0, vorigeKop = null;
   pad.forEach(([i, rr], n) => {
     let p = L[i].pts; if (rr < 0) p = p.slice().reverse();
     const hIn = NET.kop(i, rr, false);
     if (n > 0 && (pad[n-1][0] === i || (vorigeKop !== null && hIn !== null && NET.hoekVerschil(vorigeKop, hIn) > Math.PI/2))) keer.push(r);
     for (let k = pts.length ? 1 : 0; k < p.length; k++){ if (pts.length){ const q = pts[pts.length-1]; r += Math.hypot(p[k][0]-q[0], p[k][1]-q[1]); } pts.push([p[k][0], p[k][1], r]); }
-    const uitK = NET.kop(i, rr, true); if (uitK !== null) vorigeKop = uitK;
+    vak.push([0, r, LSOORT[i] || 'a']); const uitK = NET.kop(i, rr, true); if (uitK !== null) vorigeKop = uitK;
     for (const s of NET.opKnoop.get(rr > 0 ? L[i].b : L[i].a) || []) passages.push({st:s, r});
   });
   // kopmaken op een doodlopend spoor bij een station: het heen-en-terugstukje eruit knippen
@@ -716,7 +729,7 @@ function maakReis(van, naar, soort, treinType){
     const a = voor.r, b = na.r, d = b - a;
     for (let k = pts.length - 1; k >= 0; k--){ if (pts[k][2] > a + 1e-6 && pts[k][2] < b - 1e-6) pts.splice(k, 1); else if (pts[k][2] >= b - 1e-6) pts[k][2] -= d; }
     for (let k = passages.length - 1; k >= 0; k--){ if (passages[k].r > a + 1e-6 && passages[k].r <= b + 1e-6) passages.splice(k, 1); else if (passages[k].r > b) passages[k].r -= d; }
-    keerR.push(a); knip += d;
+    for (const v of vak) if (v[1] >= b - 1e-6) v[1] -= d; else if (v[1] > a) v[1] = a; keerR.push(a); knip += d;
   }
   const Rtot = pts[pts.length-1][2];
   // stops kiezen
@@ -759,7 +772,7 @@ function maakReis(van, naar, soort, treinType){
   const terugBegin = hBegin === null || !kopstation(van, hBegin + Math.PI) ? null : NET.totStootblok(r0 > 0 ? L[i0].a : L[i0].b, hBegin + Math.PI, i0);
   const verderEind = hEind === null || !kopstation(naar, hEind) ? null : NET.totStootblok(rE > 0 ? L[iE].b : L[iE].a, hEind, iE);
   const reis = {van, naar, ic, soort, trein:treinType, stops, S, pts, Rtot, koersR, keer:keerR,
-    stootBegin: terugBegin === null ? null : -Math.max(35, terugBegin), stootEind: verderEind === null ? null : S[S.length-1] + Math.max(35, verderEind),
+    stootBegin: terugBegin === null ? null : -Math.max(treinType === 'sng' || treinType === 'dsl' ? 90 : 125, terugBegin), stootEind: verderEind === null ? null : S[S.length-1] + Math.max(35, verderEind),
     lengte: S[S.length-1], km: Rtot/1000};
   reis.rVan = s => {
     if (s <= 0) return 0; if (s >= reis.lengte) return Rtot;
@@ -771,7 +784,7 @@ function maakReis(van, naar, soort, treinType){
   reis.koers = s => { const f = clamp(reis.rVan(s)/2, 0, n - 1), i = Math.floor(f), t = f - i; return koersR[i] + ((koersR[Math.min(i+1, n-1)] - koersR[i]))*t; };
   reis.punt = rr => { let lo = 0, hi = pts.length - 1; while (hi - lo > 1){ const m = (lo + hi) >> 1; if (pts[m][2] <= rr) lo = m; else hi = m; }
     const a = pts[lo], b = pts[hi], t = b[2] > a[2] ? clamp((rr - a[2])/(b[2] - a[2]), 0, 1) : 0; return [a[0] + (b[0]-a[0])*t, a[1] + (b[1]-a[1])*t]; };
-  reis.stopBij = s => S.indexOf(s);
+  reis.stopBij = s => S.indexOf(s); baanVakken(reis, vak); if (soort !== 'es' && reis.kaal.length) reis.trein = 'dsl';
   return reis;
 }
 const stopNaam = g => REIS.stops[clamp(g, 0, REIS.stops.length - 1)].naam;
@@ -1380,13 +1393,13 @@ function aarde(mat, foto, tegel, {n = null, bomp = 1, macro = .5, ver = .5, rije
         if (sd > 0.){ vec3 te = mix(texture2D(uTegel, wp.xz/1.2).rgb, texture2D(uTegel, wp.xz/9.).rgb, smoothstep(10., 60., afst))*.95, as = mix(texture2D(uAsf, wp.xz/4.).rgb, texture2D(uAsf, wp.xz/30.).rgb, smoothstep(10., 60., afst))*.9; as = mix(as, texture2D(uAsf, wp.xz/30., 7.).rgb*.9, .6); vec2 gk = wp.xz/vec2(75., 50.), gc = floor(mod(gk, vec2(16., 24.))), rn = (.5 - abs(fract(gk) - .5))*vec2(75., 50.); float rr = min(rn.x, rn.y), gh = fract(sin(dot(gc, vec2(41.3, 17.9)))*4375.5), aa = max(fwidth(rr), .02);
           vec3 vulling = gh < .22 ? te*vec3(.93,.90,.86) : gh < .34 ? as : fo*.95; float blok = smoothstep(5.4 - aa, 5.4 + aa, rr); vec3 sg = mix(as, mix(te*1.12, vulling, smoothstep(7.6 - aa, 7.6 + aa, rr)), blok); sg = mix(sg, vec3(.42), smoothstep(aa, 0., abs(rr - 5.4) - .07)*.6);
           float lang = rn.x < rn.y ? wp.z : wp.x; sg = mix(sg, vec3(.75), smoothstep(aa, 0., rr - .07)*step(.5, fract(lang/6.))*step(min(max(rn.x, rn.y), 30.), 30.)*.8*(1. - smoothstep(60., 160., afst))); sg = mix(sg, mix(te*vec3(.90,.88,.85), fo*.95, smoothstep(.47, .53, r1.r*.45 + r2.g*.55 + .04*sin(wp.x*.11)*sin(wp.z*.13))), step(.01, echt));
-          if (opK > .5){ float ro = smoothstep(.39, .47, km.r), wa = smoothstep(.37, .45, km.b); sg = mix(te*vec3(.95,.91,.86), fo*.95, smoothstep(.34, .6, km.g + (r2.g - .5)*.35)); sg = mix(sg, vec3(.36,.35,.33), (1. - smoothstep(.05, .12, abs(km.r - .40)))*(1. - smoothstep(40., 150., afst))*.7); sg = mix(sg, as, ro); sg = mix(sg, vec3(.022,.042,.05), wa); gWat = wa*sd; }
+          if (opK > .5){ float ro = smoothstep(.39, .47, km.r), wa = smoothstep(.37, .45, km.b); as = mix(as, te*vec3(.62,.61,.60), .45); sg = mix(te*vec3(.90,.87,.82), fo*.95, smoothstep(.40, .56, km.g + (r2.g - .5)*.10)); sg = mix(sg, vec3(.36,.35,.33), (1. - smoothstep(.05, .12, abs(km.r - .40)))*(1. - smoothstep(30., 90., afst))*.45); sg = mix(sg, as, ro); sg = mix(sg, vec3(.022,.042,.05), wa); gWat = wa*sd; }
           fo = mix(fo, sg, sd); } }` : ''}
       if (uR > 0.){ float rx = vRij.x*4., fw = fwidth(rx); float st = .5 + .5*cos(rx*6.2831853/uR), sp = smoothstep(.9, .96, cos(rx*6.2831853/18.)); fo *= mix(1., .55 + .75*st, (1. - smoothstep(.15, .6, fw/uR))*.85); fo *= 1. - .35*sp; }
       ${vuil ? 'fo *= mix(1., .5 + .5*smoothstep(.0, 2.2, wp.y), .8);' : ''}
       diffuseColor.rgb *= fo;`);
     if (n) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_maps>', `{ vec3 nn = texture2D(uNrm, fuv).xyz*2. - 1.; nn.xy *= uM.y*(1. - .6*smoothstep(20., 90., afst)); ${kavels ? 'nn = mix(nn, vec3(nn.xy*.12, 1.), gWat);' : ''} normal = normalize(mat3(viewMatrix)*(tW*nn.x + bW*nn.y + Nw*max(nn.z, .15))); }`);
-    if (kavels) sh.fragmentShader = sh.fragmentShader.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, .06, gWat);');
+    if (kavels) sh.fragmentShader = sh.fragmentShader.replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, .3, gWat);');
   };
   mat.customProgramCacheKey = () => 'aarde' + (n ? 1 : 0) + kavels + vuil; mat.needsUpdate = true; return mat;
 }
@@ -1407,9 +1420,9 @@ function gevel(mat, kantoor){
       vec4 gk = textureGrad(map, gu, gx, gy); gOrm = textureGrad(roughnessMap, gu, gx, gy); gCel = floor(gu*vec2(${kantoor ? '4., 1.' : '2., 2.'}));
       ${kantoor === 1 ? `float soort = hs(vec2(gHuis, 3.)), fy = fract(gu.y), raam = step(.215, fy)*step(fy, .785); if (gHuis > 0.){
         float dicht = soort < .28 ? 0. : soort < .62 ? step(.4, fract(gCel.x*.5)) : step(.6, fract(gCel.x/3. + .01)); vec3 muur = textureGrad(map, vec2(gu.x, .1), gx, gy).rgb;
-        if (soort > .45){ muur = textureGrad(uSteen, gu*vec2(3., 2.6), gx*vec2(3., 2.6), gy*vec2(3., 2.6)).rgb*mix(vec3(1.35,1.25,1.1), vec3(.75,.62,.6), step(.75, soort)); } float open = raam*(1. - dicht); gk.rgb = mix(muur, gk.rgb, open); gOrm.rgb = mix(vec3(1.,.88,0.), gOrm.rgb, open); }` : ''}
+        if (soort > .45 && abs(gx.y) + abs(gy.y) > 1e-7){ muur = textureGrad(uSteen, gu*vec2(3., 2.6), gx*vec2(3., 2.6), gy*vec2(3., 2.6)).rgb*mix(vec3(1.35,1.25,1.1), vec3(.75,.62,.6), step(.75, soort)); } float open = raam*(1. - dicht); gk.rgb = mix(muur, gk.rgb, open); gOrm.rgb = mix(vec3(1.,.88,0.), gOrm.rgb, open); }` : ''}
       ${kleurig ? 'float bk = smoothstep(.3, .55, (gk.r - gk.b)/max(gk.r, .01)), lu = dot(gk.rgb, vec3(.333))/.137; gk.rgb = mix(gk.rgb/max(vColor.rgb, vec3(.04)), vec3(mix(1., lu, vColor.g > .5 ? .15 : .75)), bk);' : ''}
-      gRuit = smoothstep(.3, .5, gOrm.b); diffuseColor *= gk;`)
+      gRuit = smoothstep(.3, .5, gOrm.b);${kantoor ? ' gk.rgb *= 1. - .5*gRuit; gOrm.b *= .55;' : ''} diffuseColor *= gk;`)
     .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness*gOrm.g;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = metalness*gOrm.b;')
     .replace('#include <emissivemap_fragment>', `if (uNacht > 0.){ float h = hs(gCel + gHuis*vec2(7.3, 3.1)), aan = step(h, ${kantoor ? '.30' : '.5'}); vec3 lk = mix(vec3(1.,.52,.20), vec3(1.,.80,.52), fract(h*17.)); totalEmissiveRadiance += gRuit*aan*uNacht*lk*(.35 + .9*fract(h*7.))*(.45 + 1.6*gk.rgb); }`); };
   mat.customProgramCacheKey = () => 'gevel' + kantoor + kleurig; mat.needsUpdate = true; return mat;
@@ -1494,7 +1507,19 @@ if (FOTO){
   M.voorruit.envMapIntensity = 1.5; M.wiel.color.set(0x4a4038); M.wiel.roughness = .6;
   aarde(M.grind, B.ballast, 1.2, {n:B.ballast_n, bomp:1.1, macro:.3, ver:.35}); aarde(M.biels, B.beton, 1.5, {macro:.35, ver:0}); M.biels.color.set(0xc9c4ba);
   M.rail.color.set(0xb9b6b2); M.rail.metalness = 1; M.rail.roughness = .22; aarde(M.railzijde, B.roest, .5, {macro:.2}); M.railzijde.color.set(0xffffff);
-  Object.assign(M.water, {roughness:.04, metalness:0, envMapIntensity:1.6}); M.water.color.set(0x1b2620);
+  Object.assign(M.water, {roughness:1, metalness:0}); M.water.color.set(0x2a362f);
+  /* Water als een rivier: donker groengrijs met een zachte weerspiegeling van de lucht, gebroken door kleine golven. De omgevingsfoto zelf is te grof: die gaf rechthoeken onder de oever. */
+  M.water.onBeforeCompile = sh => { Object.assign(sh.uniforms, {uCam:U.cam, uRuis:U.ruis, uTijd:U.tijd, uHor:{value:scene.fog.color}, uDag:U.dag});
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vRel;').replace('#include <project_vertex>', '#include <project_vertex>\n vRel = transpose(mat3(viewMatrix))*mvPosition.xyz;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vRel; uniform vec3 uCam, uHor; uniform sampler2D uRuis; uniform float uTijd, uDag;').replace('#include <opaque_fragment>', `
+      vec3 wp = vRel + uCam, kijk = normalize(vRel); float afst = length(vRel);
+      vec2 g1 = texture2D(uRuis, wp.xz/24. + vec2(.013, .007)*uTijd).rg - .5, g2 = texture2D(uRuis, wp.zx/7.5 - vec2(.021, .016)*uTijd).gb - .5, g3 = texture2D(uRuis, wp.xz/240.).rg - .5;
+      vec3 golf = normalize(vec3((g1 + g2*.7)*.16/(1. + afst/160.) + g3*.02, 1.).xzy), sp = reflect(kijk, golf); float hg = abs(sp.y) + .02;
+      vec3 spiegel = mix(uHor*.62, vec3(.13, .22, .36)*uDag, smoothstep(.02, .55, hg)); spiegel *= mix(.42, 1., smoothstep(.02, .12, hg + g3.x*.05));
+      float fr = min(.03 + .97*pow(1. - max(dot(-kijk, golf), 0.), 5.), .62);
+      outgoingLight = totalDiffuse*(1. + g3.y*.5) + spiegel*fr;
+      #include <opaque_fragment>`); };
+  M.water.customProgramCacheKey = () => 'rivier';
   lak(Object.assign(M.mast, {roughness:.55, metalness:.35}), .6, 0); M.mast.color.set(0x858a84);
   aarde(M.perron, B.tegel, 1, {n:B.tegel_n, bomp:.7, macro:.4, ver:.2}); M.perron.color.set(0xe6e1d8); aarde(M.perronrand, B.beton, 2, {macro:.25}); aarde(M.beton, B.beton, 2.4, {macro:.45, vuil:1}); M.perronrand.color.set(0xffffff);
   aarde(M.asfalt, B.asfalt, 4, {macro:.4}); M.asfalt.color.set(0xd8d8d8); M.kap2.emissive.set(0x1a1c1e);
@@ -1847,17 +1872,22 @@ function bouwViaduct(g, s0, s1){
 }
 /* Brug over een rivier: aanbruggen op pijlers en over het water een overspanning die bij de breedte past.
    Soort (ligger, vakwerk, boog), lengte en hoogte komen uit de gegevens; de verdeling in overspanningen en de maten van het staal zijn geschat. */
-function bouwRivierbrug(g, q, s0, s1){ const A = Math.max(s0, q.a), E = Math.min(s1, q.b); if (E <= A) return; const O = [5.2, -9.7], pos = [], ix = [], rand = s => q.m ? [-10, 5.5] : baanRand(s);
-  if (!q.V){ const V = q.V = [], c = (q.w0 + q.w1)/2, br = q.w1 - q.w0, vul = (a, b, max, t) => { if (b - a < 8) return; const n = Math.ceil((b - a)/max); for (let i = 0; i < n; i++) V.push([a + (b-a)*i/n, a + (b-a)*(i+1)/n, t]); }; let m0 = q.w0 - 6, m1 = q.w1 + 6; const mx = Math.min(400, 245/q.f)/2; if (q.m === 2 && br > mx*2){ m0 = c - mx; m1 = c + mx; } m0 = Math.max(q.a, m0); m1 = Math.min(q.b, m1); vul(q.a, m0, 48, 0); vul(m0, m1, q.m === 2 ? 1e9 : q.m ? 125 : 48, q.m); vul(m1, q.b, 48, 0); }
+/* Bekende grote spoorbruggen met hun eigen vorm: [E km, N km, kleur, vorm]. Nagegaan bij Wikipedia, SSF Ingenieure, het Hanzelijn-project en open foto's (zie NOTITIES, achtste ronde); boog = lengte van de hoofdboog, vak = lengte van een vakwerk,
+   over = lengte van de aanbruggen, vak1 = een enkel vakwerk, web = schuine staven in de boog, kaal = geen staande staven, open = geen verband boven het spoor, beton = aanbruggen van beton, flank = kleine bogen naast de hoofdboog, v = pijlers in V-vorm */
+const BRUGVORM = [[200.93, 500.53, 0x8f1f2c, {boog:150, hoog:17, flank:72, web:1, kaal:1, open:1, v:1, over:48, dek:3}], [103.68, 414.75, 0x858f93, {vak:106}], [146.3, 425.84, 0x7b8587, {vak:125, over:61}], [142.93, 441.58, 0xb4bebf, {boog:155, hoog:25, beton:1, over:60}],
+  [206.7, 474.3, 0x4c7a78, {vak1:96, kaal:1, beton:1}], [187.4, 429.58, 0x4d7180, {boog:225, web:1, kant:[187307, 429260], over:56}]];
+function bouwRivierbrug(g, q, s0, s1){ const vm = q.vorm || {}, staalM = STR['b' + q.kl] = STR['b' + q.kl] || std(q.kl || 0x5f7a72, {roughness:.55, metalness:.3, side:DS2}); const A = Math.max(s0, q.a), E = Math.min(s1, q.b); if (E <= A) return; const O = [5.2, -9.7], pos = [], ix = [], rand = s => q.m ? [-10, 5.5] : baanRand(s);
+  if (!q.V){ const V = q.V = [], c = (q.w0 + q.w1)/2, br = q.w1 - q.w0, vul = (a, b, max, t) => { if (b - a < 8) return; const n = Math.ceil((b - a)/max); for (let i = 0; i < n; i++) V.push([a + (b-a)*i/n, a + (b-a)*(i+1)/n, t]); }; let m0 = q.w0 - 6, m1 = q.w1 + 6; const mx = Math.min(400, 245/q.f)/2; if (q.m === 2 && br > mx*2){ m0 = c - mx; m1 = c + mx; } m0 = Math.max(q.a, m0); m1 = Math.min(q.b, m1); if (vm.boog || vm.vak1){ const l = (vm.boog || vm.vak1)/q.f; if (vm.kant) q.kop ? m1 = m0 + l : m0 = m1 - l; else { m0 = c - l/2; m1 = c + l/2; } } const ov = vm.over || 48;
+    if (vm.flank){ vul(q.a, m0 - vm.flank, ov, 0); V.push([m0 - vm.flank, m0, 3], [m0, m1, 2], [m1, m1 + vm.flank, 3]); vul(m1 + vm.flank, q.b, ov, 0); } else { vul(q.a, m0, ov, 0); vul(m0, m1, q.m === 2 || vm.vak1 ? 1e9 : q.m ? vm.vak || 125 : 48, q.m); vul(m1, q.b, ov, 0); } }
   const balk = (a, b, w, h) => { const l = new THREE.Vector3().subVectors(b, a).normalize(), z = new THREE.Vector3(0, 1, 0); if (Math.abs(l.y) > .98) z.set(1, 0, 0); const x = new THREE.Vector3().crossVectors(l, z).normalize(), y = new THREE.Vector3().crossVectors(x, l), P = [a, b].flatMap(p => [[-1,-1],[1,-1],[1,1],[-1,1]].map(([i, j]) => p.clone().addScaledVector(x, i*w/2).addScaledVector(y, j*h/2)));
     for (const f of [[0,1,5,4],[1,2,6,5],[2,3,7,6],[3,0,4,7]]){ const i = pos.length/3; for (const v of f) pos.push(P[v].x, P[v].y, P[v].z); ix.push(i, i+2, i+1, i, i+3, i+2); } }, pt = (s, o, y) => naast(s, o, y), hier = s => s >= s0 && s < s1;
-  for (const [a, b, t] of q.V){ const u = Math.max(a, s0), v = Math.min(b, s1); if (v > u) for (let x = u; x < v - .05;){ let [l, r] = rand(x + .5), y = Math.min(v, x + 10); while (y < v){ const R = rand(y + .5); if (Math.abs(R[0] - l) + Math.abs(R[1] - r) > .3) break; y = Math.min(v, y + 10); } const h = t ? 1.5 : 2.3, dek = eigenMesh(lint(x, y, [[l,.02],[l,-.45],[l+1,-.6],[l+1,-h],[r-1,-h],[r-1,-.6],[r,-.45],[r,.02]], 10, .2, .2), q.m ? STR.brug : M.beton); dek.castShadow = dek.receiveShadow = true; g.add(dek); x = y; }
-    for (const x of [a, b]) if (hier(x) && q.H > 2.8 && x > q.a + 2 && x < q.b - 2 && (x === a || !q.V.some(k => k[0] === x))){ const p = new THREE.Group(), d = t ? 1.5 : 2.3, [l, r] = rand(x), B = r - l; p.add(doos(B - .1, .9, 3.2, M.beton, 0, -d - .45, 0), doos(B - 1.9, q.H - d - .7, 2.4, M.beton, 0, -d - .8 - (q.H - d - .7)/2, 0)); p.traverse(o => { o.castShadow = o.receiveShadow = true; }); plaats(p, x, (l + r)/2); g.add(p); }
+  for (const [a, b, t] of q.V){ const u = Math.max(a, s0), v = Math.min(b, s1); if (v > u) for (let x = u; x < v - .05;){ let [l, r] = rand(x + .5), y = Math.min(v, x + 10); while (y < v){ const R = rand(y + .5); if (Math.abs(R[0] - l) + Math.abs(R[1] - r) > .3) break; y = Math.min(v, y + 10); } const h = vm.dek || (t ? 1.5 : 2.3), dek = eigenMesh(lint(x, y, [[l,.02],[l,-.45],[l+1,-.6],[l+1,-h],[r-1,-h],[r-1,-.6],[r,-.45],[r,.02]], 10, .2, .2), q.m && (t || !vm.beton) ? staalM : M.beton); dek.castShadow = dek.receiveShadow = true; g.add(dek); x = y; }
+    for (const x of [a, b]) if (hier(x) && q.H > 2.8 && x > q.a + 2 && x < q.b - 2 && (x === a || !q.V.some(k => k[0] === x))){ const p = new THREE.Group(), d = vm.dek || (t ? 1.5 : 2.3), [l, r] = rand(x), B = r - l; if (vm.v){ const hh = q.H - d + .3; for (const k of [-1, 1]){ const b = doos(B - 3, Math.hypot(hh, 5), 1.7, M.beton, 0, -d - hh/2, k*2.9); b.rotation.x = k*Math.atan2(5, hh); p.add(b); } } else p.add(doos(B - .1, .9, 3.2, M.beton, 0, -d - .45, 0), doos(B - 1.9, q.H - d - .7, 2.4, M.beton, 0, -d - .8 - (q.H - d - .7)/2, 0)); p.traverse(o => { o.castShadow = o.receiveShadow = true; }); plaats(p, x, (l + r)/2); g.add(p); }
     if (!t){ for (let s = a; s < b - .1; s += 4) if (hier(s)) for (const k of [0, 1]){ const e = Math.min(b, s + 4), z = k ? -.3 : .3, o = rand(s)[k] + z, w = rand(e)[k] + z; balk(pt(s, o, 0), pt(s, o, 1.15), .07, .07); balk(pt(s, o, 1.12), pt(e, w, 1.12), .06, .06); balk(pt(s, o, .6), pt(e, w, .6), .04, .04); } continue; }
-    const L = b - a, n = Math.max(6, Math.round(L/(t > 1 ? clamp(L/26, 8, 13) : 10)/2)*2), st = L/n, H1 = t > 1 ? 0 : clamp(L/9, 8.4, 13), top = t > 1 ? i => .6 + clamp(L*.165, 11, 50)*4*(i/n)*(1 - i/n) : i => i < 1 || i > n - 1 ? .6 : H1, dik = t > 1 ? [.95, 1.5] : [.6, .7];
-    for (let i = 0; i < n; i++){ const s = a + st*i; if (!hier(s)) continue; for (const o of O){ balk(pt(s, o, .5), pt(s + st, o, .5), .55, 1.5); balk(pt(s, o, top(i)), pt(s + st, o, top(i+1)), ...dik); if (i && top(i) > 1.6) balk(pt(s, o, .6), pt(s, o, top(i)), t > 1 ? .22 : .34, t > 1 ? .22 : .34); if (t < 2 && i && i < n - 1) i % 2 ? balk(pt(s, o, top(i)), pt(s + st, o, .5), .36, .36) : balk(pt(s, o, .5), pt(s + st, o, top(i+1)), .36, .36); }
-      if (top(i) > 8.2){ balk(pt(s, O[0], top(i)), pt(s, O[1], top(i)), .5, .6); if (top(i+1) > 8.2){ balk(pt(s, O[0], top(i)), pt(s + st, O[1], top(i+1)), .22, .22); balk(pt(s, O[1], top(i)), pt(s + st, O[0], top(i+1)), .22, .22); } } } }
-  if (pos.length){ const ge = new THREE.BufferGeometry(); ge.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); ge.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(pos.length/3*2), 2)); ge.setIndex(ix); ge.computeVertexNormals(); const o = eigenMesh(ge, STR.staal = STR.staal || std(0x5f7a72, {roughness:.55, metalness:.3, side:DS2})); o.castShadow = o.receiveShadow = true; g.add(o); } }
+    const L = b - a, n = Math.max(6, Math.round(L/(t > 1 ? vm.web ? 14 : clamp(L/26, 8, 13) : 10)/2)*2), st = L/n, H1 = t > 1 ? 0 : clamp(L/9, 8.4, 13), pijl = t > 2 ? 5.5 : vm.hoog || clamp(L*.165, 11, 50), top = t > 1 ? i => .6 + pijl*4*(i/n)*(1 - i/n) : i => i < 1 || i > n - 1 ? .6 : H1, dik = t > 1 ? [.95, 1.5] : [.6, .7], web = t < 2 || vm.web;
+    for (let i = 0; i < n; i++){ const s = a + st*i; if (!hier(s)) continue; for (const o of O){ balk(pt(s, o, .5), pt(s + st, o, .5), .55, 1.5); balk(pt(s, o, top(i)), pt(s + st, o, top(i+1)), ...dik); if (i && top(i) > 1.6 && !vm.kaal) balk(pt(s, o, .6), pt(s, o, top(i)), t > 1 ? .22 : .34, t > 1 ? .22 : .34); if (web && i && i < n - 1) i % 2 ? balk(pt(s, o, top(i)), pt(s + st, o, .5), .36, .36) : balk(pt(s, o, .5), pt(s + st, o, top(i+1)), .36, .36); }
+      if (top(i) > 8.2 && !vm.open){ balk(pt(s, O[0], top(i)), pt(s, O[1], top(i)), .5, .6); if (top(i+1) > 8.2){ balk(pt(s, O[0], top(i)), pt(s + st, O[1], top(i+1)), .22, .22); balk(pt(s, O[1], top(i)), pt(s + st, O[0], top(i+1)), .22, .22); } } } }
+  if (pos.length){ const ge = new THREE.BufferGeometry(); ge.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); ge.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(pos.length/3*2), 2)); ge.setIndex(ix); ge.computeVertexNormals(); const o = eigenMesh(ge, staalM); o.castShadow = o.receiveShadow = true; g.add(o); } }
 // spoordijk: gras tegen beide kanten, met betonnen onderdoorgangen op de plek van de echte straten
 function bouwDijk(g, q, s0, s1){ const A = Math.max(s0, q.a), E = Math.min(s1, q.b); if (E <= A) return; const gat = dijkGaten(q), H = q.H, F = 1.7*H + .6;
   const helling = (a, b) => { for (let s = a; s < b - .05;){ const t = Math.min(b, (Math.floor(s/10 + 1e-6) + 1)*10), [lo, hi] = baanRand((s + t)/2); for (const [k0, r] of [[-8.2, -1], [3.7, 1]]){ const rand = r < 0 ? lo : hi, pr = [[k0, .02], [rand, .02]]; for (const f of [.25, .5, .75, 1]) pr.push([rand + r*F*f, .02]); const m = eigenMesh(lint(s, t, r < 0 ? pr.reverse() : pr, 5, .12, .12), VIA.gras); m.receiveShadow = true; g.add(m); } s = t; } };
@@ -1886,6 +1916,7 @@ const TREINEN = {
   icm:  {naam:'Koploper', kort:'ICM', vmax:140, sein:700,  acc:0.9, rem:1.1},
   virm: {naam:'VIRM-dubbeldekker', kort:'VIRM', vmax:160, sein:700, acc:0.8, rem:1.15},
   sng:  {naam:'Sprinter (SNG)', kort:'SNG', vmax:140, sein:700, acc:1.1, rem:1.25},
+  dsl:  {naam:'Dieseltrein', kort:'DSL', vmax:140, sein:700, acc:0.9, rem:1.2},
   e320: {naam:'Eurostar', kort:'e320', vmax:300, sein:2100, acc:1.0, rem:1.65},
 };
 const KLEURMAT = new Map();
@@ -1950,6 +1981,8 @@ const NEUS = FOTO && {
       k = mix(k, vec3(.01), st(.012 - abs(p.z - 3.50))*st(p.y - 1.5)); k = mix(k, vec3(.01), st(.008 - abs(p.y - 1.62))*step(2.9, p.z));
       float lamp = sd(vec2(p.z - 3.18 + (p.y - 2.)*.35, p.y - 1.98), vec2(.17,.25), .06); k = mix(k, vec3(.02), st(.03 - lamp)*st(ax - .92)); k = mix(k, vec3(1.,.98,.92)*1.3, st(-lamp - .03)*st(ax - .92));
       k = mix(k, vec3(.02), st(.74 - p.y));`}};
+// dieseltreinstel voor lijnen zonder draad: eigen, neutrale kleuren
+if (NEUS) NEUS.dsl = {...NEUS.sng, verf:NEUS.sng.verf.replace('geel = vec3(1.,.43,0.)', 'geel = vec3(.62,.66,.64)').replace('blauw = vec3(.006,.055,.40)', 'blauw = vec3(.70,.71,.68)').replace('wit = vec3(.80,.82,.84)', 'wit = vec3(.030,.150,.135)')};
 function maakNeus(type, zKop){
   const N = NEUS[type], q = LICHT ? 36 : 64, S = []; for (let i=0;i<=q;i++){ const u = N.len*(1 - Math.pow(1 - i/q, 1.5)); S.push({u:zKop + u, ...N.doorsnee(u)}); }
   const m = loft(S, () => [1,1,1], LICHT ? 160 : 260, true), mat = m.material; mat.transparent = true; m.renderOrder = 2; mat.roughness = .3; const oud = mat.onBeforeCompile;
@@ -1967,8 +2000,8 @@ function maakNeus(type, zKop){
 }
 function lampGroep(neus, model, x, y, d, aan, kleur){ const g = new THREE.Group(), h = new THREE.Mesh(G.bol, M.mast), ring = new THREE.Mesh(G.ring, M.rubber), l = new THREE.Mesh(G.bol, aan ? kleur : M.lampUit); h.scale.set(d,d,.03); ring.scale.setScalar(d*1.02); l.scale.set(d*.72,d*.72,.035); l.position.z = .012; g.add(h, ring, l); neus.zet(g, x, y, .004); model.add(g); }
 function wisser(neus, model, x0, y0, x1, y1, cab){ const a = neus.op(x0,y0), b = neus.op(x1,y1), p = a.p.addScaledVector(a.n,.04), q = b.p.addScaledVector(b.n,.03), w = staaf(p, q, .011, M.zwartM); model.add(w); cab.push(w); const c = neus.op(x1*.86, y1 - .22), e = neus.op(Math.min(.8, x1*1.05), y1 + .30), bl = staaf(c.p.addScaledVector(c.n,.02), e.p.addScaledVector(e.n,.02), .012, M.rubber); model.add(bl); cab.push(bl); }
-function kopDetail(type, model, zKop, info, achter, cab){
-  const neus = maakNeus(type, zKop), L = NEUS[type].len; model.add(neus); cab.push(neus);
+function kopDetail(type, model, zKop, info, achter, cab, D){
+  const neus = maakNeus(D ? 'dsl' : type, zKop), L = NEUS[type].len; model.add(neus); cab.push(neus);
   const bord = (y, br) => { const b = bestemmingBord(model, info, 0, 0, br); if (b){ neus.zet(b, 0, y, .012); cab.push(b); } };
   if (type === 'virm'){ bord(3.50, .95); for (const k of [1,-1]){ lampGroep(neus, model, k*.80, 1.86, .085, !achter, M.lampW); lampGroep(neus, model, k*.56, 1.86, .085, achter, M.lampR); }
     koppeling(model, 1.14, zKop + L + .16); wisser(neus, model, .10, 2.64, .62, 2.98, cab); wisser(neus, model, -.62, 2.64, -.12, 2.98, cab);
@@ -2005,11 +2038,11 @@ function bestemmingBord(model, info, y, z, breed = 1.0){ if (!info) return null;
 function koplampen(model, b, y, z, achter, afstand = 0.75){ for (const kant of [1,-1]){ const l = new THREE.Mesh(G.bol, achter ? M.lampR : M.lampW); l.scale.set(0.11, 0.08, 0.04); l.position.set(kant*afstand, y, z); model.add(l); } }
 
 // één rijtuig van een modern treinstel; soort 'kop' of 'mid'
-function maakModernRijtuig(type, soort, nummer, achterkant, info){
+function maakModernRijtuig(type, soort, nummer, achterkant, info){ const D = type === 'dsl'; if (D) type = 'sng';
   const auto = new THREE.Group(), model = new THREE.Group(); auto.add(model); if (achterkant) model.rotation.y = Math.PI;
   const kop = soort === 'kop', wielen = [], deuren = [], cabDelen = [];
   let L, b, yo, yb, kleurBak, neusLengte = 0;
-  if (type === 'sng'){ L = kop ? 20.5 : 19.5; b = 1.41; yo = 0.62; yb = 3.95; kleurBak = FOTO ? 0x123f9e : 0x1f4fbf; }
+  if (type === 'sng'){ L = kop ? 20.5 : 19.5; b = 1.41; yo = 0.62; yb = 3.95; kleurBak = D ? 0xdcddd7 : FOTO ? 0x123f9e : 0x1f4fbf; }
   else if (type === 'virm'){ L = kop ? 24.5 : 26.4; b = 1.40; yo = 0.6; yb = 4.6; kleurBak = FOTO ? 0xffb400 : 0xFFC200; }
   else { L = kop ? 18.5 : 24.4; b = 1.46; yo = 0.62; yb = 3.9; kleurBak = 0x2a3b5c; }
   const zKop = L/2;
@@ -2031,10 +2064,10 @@ function maakModernRijtuig(type, soort, nummer, achterkant, info){
   const mk = c => { const m = kleurMat(c); if (!FOTO) m.userData.eigen = true; return m; };
   // beschildering per type
   if (type === 'sng'){
-    zij(L - 0.4, 0.62, mk(0xf3f5f7), 0, 0.95, 0.004);   // witte onderkant
-    zij(L - 0.4, 0.07, mk(0xFFC200), 0, 1.3, 0.006);     // geel biesje
+    zij(L - 0.4, 0.62, mk(D ? 0x31695f : 0xf3f5f7), 0, 0.95, 0.004);   // witte onderkant
+    zij(L - 0.4, 0.07, mk(D ? 0xcfd3cf : 0xFFC200), 0, 1.3, 0.006); if (D) zij(L - .4, 1.12, mk(0x2b3034), 0, 2.42, .0035);     // geel biesje
     for (let z = -L/2 + 2.2; z < L/2 - 1.2; z += 1.75) if (FOTO ? !(kop ? [-L/2 + 3, 2.6] : [-4.9, 4.9]).some(d => Math.abs(z - d) < 1.45) : Math.abs(z) > 1.3 || soort === 'mid') { if (FOTO) raam(model, b, z, 2.4, 1.42, 1.0, .1, true); else zij(1.2, 1.0, M.zijglas, z, 2.35, 0.01); }
-    for (const dz of FOTO ? (kop ? [-L/2 + 3, 2.6] : [-4.9, 4.9]) : [kop ? -L/2 + 3 : 0]) deurPaar(model, b, dz, deuren, M.geelD, null, 0.75, 2.05);
+    for (const dz of FOTO ? (kop ? [-L/2 + 3, 2.6] : [-4.9, 4.9]) : [kop ? -L/2 + 3 : 0]) deurPaar(model, b, dz, deuren, D ? mk(0x31695f) : M.geelD, null, 0.75, 2.05);
     if (soort === 'mid') (FOTO ? pantograaf(model, -5, yb - .05) : stroomafnemer(model, -5, yb));
     if (FOTO){ zij(L - .4, .16, mk(0x3b4046), 0, .68, .005); naadY(model, b, -L/2, L/2, 1.28); for (let z = -L/2 + 1.3; z < L/2 - .5; z += 3.5) naadZ(model, b, z, .8, 3.3);
       if (false) for (let i=0;i<4;i++) for (const k of [1,-1]){ const st = new THREE.Mesh(rondVlak(.13,2.35,.02), mk(0xf3f5f7)); st.rotation.set(0, k*Math.PI/2, 0); st.rotateZ(k*-.5); st.position.set(k*(b+.012), 2.2, zKop - .5 - i*.34); model.add(st); } }
@@ -2062,7 +2095,7 @@ function maakModernRijtuig(type, soort, nummer, achterkant, info){
   // de kop
   if (kop){
     const lamp = achterkant;
-    if (FOTO){ const kd = kopDetail(type, model, zKop, info, lamp, cabDelen); neusLengte = kd.L; auto.userData.plek = kd.plek;
+    if (FOTO){ const kd = kopDetail(type, model, zKop, info, lamp, cabDelen, D); neusLengte = kd.L; auto.userData.plek = kd.plek;
       // cabinedeur met raam en handgrepen
       if (type !== 'e320'){ const cz = zKop - (type === 'virm' ? .62 : .55), y1 = type === 'virm' ? 3.0 : 3.2; if (type === 'virm'){ for (const e of [-.36,.36]) naadZ(model, b, cz+e, .8, y1, .009); naadY(model, b, cz-.36, cz+.36, y1, .009); stang(model, b, cz-.46, .95, 2.4, M.geel); stang(model, b, cz+.46, .95, 2.4, M.geel); raam(model, b, cz, 2.36, .30, .85, .12); for (const k of [1,-1]) for (const y of [.35,.62]) model.add(doos(.2,.035,.6,M.mast,k*(b-.06),y,cz)); } else raam(model, b, cz, 2.45, .62, 1.05, .16); } }
     else if (type === 'sng'){
@@ -2110,10 +2143,10 @@ function maakModernRijtuig(type, soort, nummer, achterkant, info){
   return {auto, wielen, deuren, cabDelen, lengte:L, zKop, neusLengte};
 }
 // cabinepositie per trein: oog van de machinist (y, z t.o.v. zKop) en verschuiving van de lessenaar t.o.v. de Koploper
-const CAB = {icm:{y:FOTO ? 4.24 : 4.08, z:1.0}, sng:{y:2.85, z:0.55}, virm:{y:3.05, z:0.9}, e320:{y:2.75, z:2.4}};
+const CAB = {icm:{y:FOTO ? 4.24 : 4.08, z:1.0}, sng:{y:2.85, z:0.55}, dsl:{y:2.85, z:0.55}, virm:{y:3.05, z:0.9}, e320:{y:2.75, z:2.4}};
 function maakTreinstel(type, nummer, metInfo){
   if (type === 'icm'){ const e = maakEenheid(nummer, metInfo); e.type = 'icm'; e.offs = AUTO_OFFS; return e; }
-  const info = metInfo ? {} : null, n = type === 'e320' ? 5 : type === 'sng' ? 4 : 4;
+  const info = metInfo ? {} : null, n = type === 'e320' ? 5 : type === 'dsl' ? 2 : 4;
   const delen = Array.from({length:n}, (_, i) => maakModernRijtuig(type, i === 0 || i === n - 1 ? 'kop' : 'mid', nummer, i === n - 1, i === 0 ? info : null));
   const offs = []; let z = delen[0].lengte/2 + delen[0].neusLengte;
   delen.forEach((d, i) => { if (i > 0) z += delen[i-1].lengte/2 + d.lengte/2 + 0.6; offs.push(z); });
@@ -2135,7 +2168,7 @@ function maakCabineFoto(auto, zKop){
   const g = cabine.groep, z0 = zKop; auto.add(g); const mt = (k, o) => { const m = std(k, {envMapIntensity:.6, ...o}); if (!o || !o.emissive) m.emissive.set(k).multiplyScalar(.10); return m; }; g.position.y = CAB.icm.y - 4.08;
   const korrel = tex(256,256,(c,w,h)=>{ c.fillStyle='#8a8a8a'; c.fillRect(0,0,w,h); ruis(c,w,h,['rgba(255,255,255,.07)','rgba(0,0,0,.09)'],9000,1); });
   // elke trein een eigen cabinekleur; de nieuwe treinen hebben een scherm in plaats van ronde meters
-  const ty = trein.type, KL = {icm:[0x5a6068,0x8b9196], virm:[0x46505f,0xa3a79f], sng:[0x2f3f5e,0xaeb6c0], e320:[0x24282f,0x596273]}[ty];
+  const ty = trein.type, KL = {icm:[0x5a6068,0x8b9196], virm:[0x46505f,0xa3a79f], sng:[0x2f3f5e,0xaeb6c0], dsl:[0x3c4a48,0xb3b8b4], e320:[0x24282f,0x596273]}[ty];
   const kunst = mt(KL[0],{map:korrel, roughness:.82}), blad = mt(KL[1],{map:korrel, roughness:.7}), wand = mt(0xb9bcb8,{map:korrel, roughness:.85, side:DS2}), zwart = mt(0x121316,{roughness:.5}), chroom = mt(0xd5d8da,{roughness:.2, metalness:1, envMapIntensity:.9}), rub = mt(0x08090a,{roughness:.9});
   const rond = (w, h, r) => { const s = new THREE.Shape(), a = w/2, b = h/2; s.moveTo(-a+r,-b); s.lineTo(a-r,-b); s.quadraticCurveTo(a,-b,a,-b+r); s.lineTo(a,b-r); s.quadraticCurveTo(a,b,a-r,b); s.lineTo(-a+r,b); s.quadraticCurveTo(-a,b,-a,b-r); s.lineTo(-a,-b+r); s.quadraticCurveTo(-a,-b,-a+r,-b); return s; };
   const plaat = (w, h, r, d, mat) => new THREE.Mesh(new THREE.ExtrudeGeometry(rond(w,h,r), {depth:d, bevelEnabled:true, bevelSize:.006, bevelThickness:.006, bevelSegments:2, curveSegments:8}), mat);
@@ -2981,6 +3014,8 @@ function bouwGebouwen(k, wfs, lod22){
           try { drie = THREE.ShapeUtils.triangulateShape(ringen[0].map(proj), ringen.slice(1).map(r => r.map(proj))); } catch (e) { return; }
           const raster = FOTO && REIS.stops[k].code === 'UT' && (() => { const x = V[0][0] - 135988, y = V[0][1] - 455721.5; return Math.abs(-.5*x + .866*y - 67) < 58 && Math.abs(-.866*x - .5*y - 98) < 34; })();
           const nl = Math.hypot(...nrm) || 1, dak = st === 'RoofSurface' || nrm[2]/nl > 0.35;
+          // een smalle hoge schacht (lift, schoorsteen) krijgt een dichte gevel: met ramen lijkt hij een open raster
+          let smal = false; if (FOTO && !dak){ const zt = Math.max(...o0.map(p => p[2])); if (zt - mv > 32 && zt - Math.min(...o0.map(p => p[2])) > 12){ const bij = V.filter(p => Math.abs(p[2] - zt) < 3 && Math.hypot(p[0] - o0[0][0], p[1] - o0[0][1]) < 22), sp = i => Math.max(...bij.map(p => p[i])) - Math.min(...bij.map(p => p[i])); smal = Math.hypot(sp(0), sp(1)) < 17; } }
           const hx = -nrm[1], hy = nrm[0], hl = Math.hypot(hx, hy) || 1;   // horizontale richting langs een muur (voor de ramen)
           for (const th of frames) for (const t3 of drie){
             let pp = t3.map(i => alle[i]);
@@ -2999,7 +3034,7 @@ function bouwGebouwen(k, wfs, lod22){
             else if (raster) tri('raster', spel3, [1, 1, 1], pp.flatMap(p => [(p[0]*hx + p[1]*hy)/hl/30, (p[2] - mv)/28]));   // Stadskantoor Utrecht: wit raster met schuine lijnen
             else if (eigenStijl){ const sU = stijl.tex === 'gevel' ? 6 : 4, sV = stijl.tex === 'gevel' ? 6 : 3.5;
               tri('stMuur', spel3, wit, pp.flatMap(p => [(p[0]*hx + p[1]*hy)/hl/sU, (p[2] - mv)/sV])); }
-            else { const sU = huis ? 6 : 4, sV = huis ? 6 : 3.5; tri(huis ? 'muur' : 'kantoor', spel3, kl, pp.flatMap(p => [(p[0]*hx + p[1]*hy)/hl/sU, (p[2] - mv)/sV])); }
+            else { const sU = huis ? 6 : 4, sV = huis ? 6 : 3.5; tri(huis ? 'muur' : 'kantoor', spel3, kl, pp.flatMap(p => [(p[0]*hx + p[1]*hy)/hl/sU, smal && !huis ? .08 : (p[2] - mv)/sV])); }
           }
         }));
         if (!FOTO || weg < heel*.25) for (const a of wacht) triEcht(...a);
@@ -3017,7 +3052,7 @@ function bouwGebouwen(k, wfs, lod22){
     const schuin = pr.b3_dak_type === 'slanted' && pr.b3_h_nok > pr.b3_h_min && (!FOTO || H < 19 && pr.b3_h_nok - pr.b3_h_min < 11);
     const nok = schuin ? clamp(pr.b3_h_nok - mv, 3, 200) : H, goot = schuin ? clamp(pr.b3_h_min - mv, 2.5, nok - 0.5) : H;
     const r = rng((pr.identificatie || '').length * 977 + Math.round(polys[0]?.[0]?.[0]?.[0] || 0));
-    const bj = pr.oorspronkelijkbouwjaar || 1960, groot = H > (FOTO && bj < 1965 ? 23 : 16), maat = FOTO && groot ? .8 + r()*.5 : 1, q64 = x => Math.round(x*64)/64;
+    const bj = pr.oorspronkelijkbouwjaar || 1960, groot = (FOTO ? Math.max(H, goot) : H) > (FOTO && bj < 1965 ? 23 : 16), maat = FOTO && groot ? .8 + r()*.5 : 1, q64 = x => Math.round(x*64)/64;
     const licht = FOTO && r() < (bj > 1985 ? .5 : bj > 1945 ? .25 : .12), t0 = .75 + r()*.35;   // steenkleur past bij het bouwjaar
     const muurSoort = groot ? 'kantoor' : 'muur', muurKl = groot ? (FOTO ? [q64(.7 + r()*.32), .72 + r()*.25, .68 + r()*.25] : [0.85 + r()*0.15, 0.85 + r()*0.15, 0.85 + r()*0.15]) : FOTO ? (licht ? [1.5*t0, 1.75*t0, 1.75*t0] : bj < 1945 ? [.85*t0, .8*t0, .8*t0] : [1.05*t0, 1.0*t0, .9*t0]) : [0.8 + r()*0.25, 0.75 + r()*0.2, 0.7 + r()*0.2];
     const dakKl = schuin && !groot ? (r() < 0.6 ? [0.48 + r()*0.12, 0.27 + r()*0.06, 0.2] : [0.25, 0.26, 0.28]) : [0.36 + r()*0.08, 0.37 + r()*0.08, 0.4 + r()*0.08];
@@ -3055,7 +3090,7 @@ function bouwGebouwen(k, wfs, lod22){
               const ha = hoogte(a), hb = hoogte(b);
               if (muurDoorSpoor(a, b)){ uAcc += l; continue; }
               const [ax, az] = naar(a), [bx, bz] = naar(b), sU = groot ? 4*maat : 6, sV = groot ? 3.5 : 6, u0 = uAcc/sU, u1 = (uAcc + l)/sU;
-              tri(muurSoort, [[ax,0,az],[bx,0,bz],[bx,hb,bz],[ax,0,az],[bx,hb,bz],[ax,ha,az]], muurKl, [u0,0, u1,0, u1,hb/sV, u0,0, u1,hb/sV, u0,ha/sV]);
+              tri(muurSoort, [[ax,0,az],[bx,0,bz],[bx,hb,bz],[ax,0,az],[bx,hb,bz],[ax,ha,az]], muurKl, FOTO && groot && Math.max(H, goot) > 32 && Math.abs(THREE.ShapeUtils.area(buiten.map(p => new THREE.Vector2(p[0] - f.E, p[1] - f.N)))) < 110 ? [u0,.08, u1,.08, u1,.08, u0,.08, u1,.08, u0,.08] : [u0,0, u1,0, u1,hb/sV, u0,0, u1,hb/sV, u0,ha/sV]);
               uAcc += l; } }
           // dak
           let drie; const v2 = ringen.map(rg => rg.map(p => new THREE.Vector2(p[0], p[1])));
@@ -3145,7 +3180,7 @@ function bouwRelief(g, s0, s1, amp, begin, mat){ const O = [0,5,11,18,26,36,48,6
     const ge = new THREE.BufferGeometry(); ge.setAttribute('position', new THREE.Float32BufferAttribute(pos,3)); ge.setAttribute('uv', new THREE.Float32BufferAttribute(uv,2)); ge.setAttribute('color', new THREE.Float32BufferAttribute(kl,3)); ge.setIndex(ix); ge.computeVertexNormals(); const o = eigenMesh(ge, mat); o.receiveShadow = true; g.add(o); } }
 function bouwStreek(g, s0, s1, ci, str, r){ const f = LICHT ? .4 : 1, L = [], amp = {bos:2.5, duin:13, heuvel:19}[str.soort], begin = {bos:10, duin:10, heuvel:10}[str.soort], open = str.soort === 'bos' && r() < .28;
   bouwRelief(g, s0, s1, amp, begin, str.soort === 'duin' ? STR.duin : str.soort === 'heuvel' ? STR.wei : open ? STR.heide : STR.bosgrond);
-  const zet = (n, o0, o1, soort, h0, h1) => { for (let i = 0; i < n*f; i++){ const s = s0 + r()*CH, o = (r() < .5 ? 1 : -1)*(o0 + Math.pow(r(), 1.4)*(o1 - o0)), p = naast(s, o); p.y = reliefY(s, o, amp, begin) - .1; L.push({p, h:h0 + r()*(h1-h0), soort:typeof soort === 'number' ? soort : r() < .7 ? 0 : 1, w:r()}); } };
+  const zet = (n, o0, o1, soort, h0, h1) => { for (let i = 0; i < n*f; i++){ const s = s0 + r()*CH, o = (r() < .5 ? 1 : -1)*(o0 + Math.pow(r(), 1.4)*(o1 - o0)), p = naast(s, o); p.y = reliefY(s, o, amp, begin) - .1; const t = {p, h:h0 + r()*(h1-h0), soort:typeof soort === 'number' ? soort : r() < .7 ? 0 : 1, w:r()}; if (o > 0 || -o - 6.5 > t.h*.66) L.push(t); } };   // links reikt een brede kruin anders tot het tweede spoor
   if (str.soort === 'bos'){ if (open){ zet(16, 18, 120, 'mix', 5, 10); zet(40, 14, 110, 2, .8, 2.2); zet(60, 130, 260, 'mix', 12, 19); } else { zet(110, 16, 60, 'mix', 10, 18); zet(90, 50, 150, 'mix', 14, 21); zet(45, 13.5, 30, 2, 1.4, 3.6); } }
   else if (str.soort === 'duin'){ zet(90, 15, 120, 2, .7, 2.4); zet(10, 30, 160, 0, 4, 7); }
   else { zet(26, 30, 220, 'mix', 9, 15); zet(30, 26, 200, 2, 1.5, 3.5); zet(50, 230, 320, 'mix', 12, 18); if (r() < .6) zetFiguren(g, 'dier', Array.from({length:6}, () => { const s = s0 + r()*CH, o = 34 + r()*40, p = naast(s, o); p.y = reliefY(s, o, amp, begin); return {p, rij:[0,2,2,1][Math.floor(r()*4)], yaw:r()*6.28, w:r(), s:1}; })); }
@@ -3177,9 +3212,13 @@ function baanKaart(){ if (BAAN.reis === REIS) return BAAN.C; const C = new Map()
   const G = new Map(), H = [], W = {Z:12, R:9, U:8, B:6, M:5, V:4, O:3, T:1}, S = REIS.S, st = REIS.stops; for (const so in BAAN.hl){ const L = BAAN.hl[so]; for (let i = 0; i < L.length; i += so === 'U' ? 4 : 2){ const c = Math.floor(L[i]/500) + ',' + Math.floor(L[i+1]/500), q = G.get(c), o = {so, E:L[i], N:L[i+1], h:L[i+2], br:L[i+3], d:1e9, r:0}; if (q) q.push(o); else G.set(c, [o]); } }
   const meet = (o, r) => { const p = REIS.punt(r), d = Math.hypot(p[0] - o.E, p[1] - o.N); if (d < o.d){ o.d = d; o.r = r; } }, zien = new Set(); for (let r = 0; r <= REIS.Rtot; r += 100){ const p = REIS.punt(r), a = Math.floor(p[0]/500), b = Math.floor(p[1]/500); for (let u = -1; u < 2; u++) for (let v = -1; v < 2; v++) for (const o of G.get((a+u) + ',' + (b+v)) || []){ meet(o, r); zien.add(o); } }
   for (const o of zien){ const r0 = o.r; for (let r = r0 - 100; r <= r0 + 100; r += 4) meet(o, clamp(r, 0, REIS.Rtot)); if (o.d < (o.so === 'U' ? 22 : /[RBVO]/.test(o.so) ? 9 : o.so === 'M' ? 260 : 420) && (o.so !== 'M' || o.d > 24)) H.push(o); }
-  for (const b of BAAN.brug) if (Math.hypot(b[5]-b[7], b[6]-b[8]) > 90){ const o = {so:'Z', E:(b[5]+b[7])/2, N:(b[6]+b[8])/2, d:1e9, r:0}; for (let r = 0; r <= REIS.Rtot; r += 200) meet(o, r); if (o.d < 400){ const c = o.r; for (let r = c - 260; r <= c + 260; r += 5) meet(o, clamp(r, 0, REIS.Rtot)); if (o.d < 30) H.push(o); } }   // een brug over een grote rivier wil je altijd zien
+  for (const b of BAAN.brug) if (Math.hypot(b[5]-b[7], b[6]-b[8]) > 90){ const o = {so:'Z', E:(b[5]+b[7])/2, N:(b[6]+b[8])/2, d:1e9, r:0, L:Math.hypot(b[0]-b[2], b[1]-b[3])}; for (let r = 0; r <= REIS.Rtot; r += 200) meet(o, r); if (o.d < 400){ const c = o.r; for (let r = c - 260; r <= c + 260; r += 5) meet(o, clamp(r, 0, REIS.Rtot)); if (o.d < 30) H.push(o); } }   // een brug over een grote rivier wil je altijd zien
   for (let k = 0; k < S.length - 1; k++){ const c0 = Math.ceil((S[k] + 600)/CH), c1 = Math.floor((S[k+1] - 600)/CH) - 1, n = c1 - c0 + 1; if (n < 1) continue; const L = n*CH; let A = st[k].r + c0*CH - S[k], Z = st[k+1].r - (S[k+1] - (c1 + 1)*CH); if (Z - A < L*.3){ A = REIS.rVan(c0*CH); Z = REIS.rVan((c1 + 1)*CH); }
-    const D = Z - A, h = H.filter(o => o.r > A && o.r < Z); if (D < L*1.15){ for (let i = 0; i < n; i++){ let r0 = A + D*i/n; const f = D/L, q = h.find(o => o.so === 'R' && o.r >= r0 && o.r < r0 + f*CH && !BAAN.brug.some(b => Math.hypot((b[5]+b[7])/2 - o.E, (b[6]+b[8])/2 - o.N) < 500)); if (q) r0 = q.r - f*CH/2; C.set(c0 + i, [r0, f, q ? 'R' : '']); } }
+    const D = Z - A, h = H.filter(o => o.r > A && o.r < Z); if (D < L*1.15){
+      // het spelspoor is hier langer dan het echte: het land rekt mee, maar een grote rivier met zijn brug houdt de ware breedte (de Waal bij Nijmegen werd anders twee keer zo breed)
+      const zb = D < L*.9 && h.find(o => o.so === 'Z'), nb = zb ? Math.ceil((zb.L + 60)/CH) : 0; if (nb && nb < n){ const lk = clamp(Math.round((zb.r - A)/D*n - nb/2), 0, n - nb), B = zb.r - nb*CH/2;
+        for (let i = 0; i < n; i++){ if (i >= lk && i < lk + nb){ C.set(c0 + i, [B + (i - lk)*CH, 1, '', false, false]); continue; } const voor = i < lk, m = voor ? lk : n - lk - nb, f = clamp((voor ? B - A : Z - B - nb*CH)/(m*CH), .5, 1); C.set(c0 + i, voor ? [B - (lk - i)*CH*f, f, '', i === 0, false] : [B + nb*CH + (i - lk - nb)*CH*f, f, '', false, i === n - 1]); } continue; }
+      for (let i = 0; i < n; i++){ let r0 = A + D*i/n; const f = D/L, q = h.find(o => o.so === 'R' && o.r >= r0 && o.r < r0 + f*CH && !BAAN.brug.some(b => Math.hypot((b[5]+b[7])/2 - o.E, (b[6]+b[8])/2 - o.N) < 500)); if (q) r0 = q.r - f*CH/2; C.set(c0 + i, [r0, f, q ? 'R' : '']); } }
     else { const m = Math.max(2, Math.round(n/3)), gap = (D - L)/(m - 1); let c = 0; for (let j = 0; j < m; j++){ const e = Math.round((j + 1)*n/m), w = e - c, B = A + c*CH + gap*j, sp = j && j < m - 1 ? gap/2 : 0; let r0 = B, best = 0, soort = '', mid = -1;
         for (const o of h){ if (o.so === 'R' && (j === 0 && A + (o.r - A) - st[k].r < 850 || j === m - 1 && st[k+1].r - o.r < 850)) continue; const Q = o.so === 'Z', s0 = Q ? j ? gap/2 : 0 : sp, s1 = Q ? j < m - 1 ? gap/2 : 0 : sp; if (o.r < B - s0 + 40 || o.r > B + w*CH + s1 - 40) continue; for (let q = 0; q < w; q++){ const t = o.r - (q + .5)*CH; const ex = o.so === 'R' || Q ? 100 : 0; if (t < B - s0 - ex || t > B + s1 + ex) continue; const x = W[o.so] - Math.abs(q - (w - 1)/2)*.3; if (x > best){ best = x; r0 = t; soort = o.so === 'Z' ? '' : o.so; mid = q; } } }
         for (let q = 0; q < w; q++) C.set(c0 + c + q, [r0 + q*CH, 1, q === mid ? soort : '', q === 0 && (j > 0 || r0 > B + 150), q === w - 1 && (j < m - 1 || r0 < B - 150)]); c = e; } } }
@@ -3187,9 +3226,9 @@ function baanKaart(){ if (BAAN.reis === REIS) return BAAN.C; const C = new Map()
   for (const ci of [...C.keys()]){ const q = C.get(ci); for (const d of [-1, 1]) if (!C.has(ci + d) && S.some(x => Math.abs(x - (ci + d)*CH - CH/2) >= 480 && Math.abs(x - (ci + d)*CH - CH/2) < 700)) C.set(ci + d, [q[0] + d*CH*q[1], q[1], '', false, false]); }
   // bruggen over rivieren en brede vaarten: plek, lengte, soort en hoogte uit de gegevens (tools/haal_rivierbruggen.py), ingekort als de rit daar stukken overslaat
   for (const [e0, n0, e1, n1, m, f0, g0, f1, g1, H] of BAAN.brug){ const zoek = (E, N, ra, rb, st) => { const o = {E, N, d:1e9, r:0}; for (let r = Math.max(0, ra); r <= Math.min(REIS.Rtot, rb); r += st) meet(o, r); return o; }; let c = zoek((f0+f1)/2, (g0+g1)/2, 0, REIS.Rtot, 200); if (c.d > 400) continue; c = zoek(c.E, c.N, c.r - 260, c.r + 260, 5); if (c.d > 30 || H < .8) continue;
-    const R4 = [[e0,n0],[f0,g0],[f1,g1],[e1,n1]].map(p => zoek(...p, c.r - 1300, c.r + 1300, 5).r); if (R4[0] > R4[3]) R4.reverse(); let ci = null; for (const [x, q] of C) if (c.r >= q[0] && c.r < q[0] + q[1]*CH) ci = x; if (ci === null) continue; const sluit = (x, y) => C.has(x) && C.has(y) && Math.abs(C.get(x)[0] + C.get(x)[1]*CH - C.get(y)[0]) < 2; let ca = ci, cb = ci; while (sluit(ca - 1, ca)) ca--; while (sluit(cb, cb + 1)) cb++;
+    const R4 = [[e0,n0],[f0,g0],[f1,g1],[e1,n1]].map(p => zoek(...p, c.r - 1300, c.r + 1300, 5).r); const vb = BRUGVORM.find(v => Math.hypot(v[0]*1000 - c.E, v[1]*1000 - c.N) < 700), kop = vb && vb[3].kant && Math.abs(zoek(...vb[3].kant, c.r - 1300, c.r + 1300, 5).r - Math.min(R4[1], R4[2])) < 60; if (R4[0] > R4[3]) R4.reverse(); let ci = null; for (const [x, q] of C) if (c.r >= q[0] && c.r < q[0] + q[1]*CH) ci = x; if (ci === null) continue; const sluit = (x, y) => C.has(x) && C.has(y) && Math.abs(C.get(x)[0] + C.get(x)[1]*CH - C.get(y)[0]) < 2; let ca = ci, cb = ci; while (sluit(ca - 1, ca)) ca--; while (sluit(cb, cb + 1)) cb++;
     const [r0, f] = C.get(ci), sV = r => clamp(ci*CH + (r - r0)/f, ca*CH + 12, (cb + 1)*CH - 12), [a, w0, w1, b] = R4.map(sV); if (w1 - w0 < 25 || BAAN.U.some(u => u.a < b + 200 && u.b > a - 200)) continue; let L = 300; for (const x of S) L = Math.min(L, x < a ? a - x - 90 : x > b ? x - 300 - b : 0); if (L < 90) continue;
-    BAAN.U.push({k:-1, code:'RV', S:(a + b)/2, H:clamp(H, 1.6, 11), a, b, L, w0, w1, m, f}); for (let x = ca; x <= cb; x++){ const q = C.get(x); if (q[2] === 'R' && x*CH < b + 200 && x*CH + CH > a - 200) q[2] = ''; } }
+    BAAN.U.push({k:-1, code:'RV', S:(a + b)/2, H:clamp(H, 1.6, 11), a, b, L, w0, w1, m, f, kl:vb && vb[2], vorm:vb && vb[3], kop, tui:vb && vb[3].vak === 125}); for (let x = ca; x <= cb; x++){ const q = C.get(x); if (q[2] === 'R' && x*CH < b + 200 && x*CH + CH > a - 200) q[2] = ''; } }
   // snelweg onder het spoor door: daar komt het spoor op een dijk met een brug
   for (const o of H) if (o.so === 'U') for (const [ci, [r0, f, , l0, l1]] of C) if (o.r >= r0 && o.r < r0 + f*CH){ const s = ci*CH + (o.r - r0)/f, a = REIS.punt(o.r - 20), b = REIS.punt(o.r + 20), sn = Math.abs(Math.sin(Math.atan2(b[1]-a[1], b[0]-a[0]) - o.h*Math.PI/180)), g = Math.min(110, (o.br + 5)/Math.max(.4, sn) + 5); if (sn < .35 || S.some(x => Math.abs(x - s) < 740) || BAAN.U.some(u => s > u.a - 700 && s < u.b + 700) || [...C].some(([c, q]) => q[2] === 'R' && Math.abs(c*CH + 100 - s) < 520)) continue;
     BAAN.U.push({k:-1, code:'U', S:s, H:6.6, a:s - g/2 - 14, b:s + g/2 + 14, L:300, gat:[[s - g/2, s + g/2]]}); }
@@ -3211,6 +3250,11 @@ function baanReken(ci){ const q = baanKaart().get(ci); if (!q) return null; cons
 // vooral bos, hei of duin aan beide kanten: dan het landschap met relief
 function landDicht(d, s){ const n = {}; for (const k of [1, -1]){ let t = 0, b = 0; for (let u = -80; u <= 80; u += 20) for (let o = 15; o < 130; o += 14){ const c = String.fromCharCode(d.klas(s + u, k*o)); t++; if (/[ohn]/.test(c)) b++; } if (b < t*.72) return false; } return streek(s).soort !== 'polder'; }
 let OBM = null;
+// bedrijfsterrein: geen kale asfaltvlakte maar vakken klinkers en asfalt met een lichte band ertussen en parkeervakken
+function terrein(m){ if (!FOTO) return m; const oud = m.onBeforeCompile; m.onBeforeCompile = sh => { oud(sh); sh.fragmentShader = sh.fragmentShader.replace('diffuseColor.rgb *= fo;', `{ vec2 g = wp.xz/vec2(40., 30.), c = floor(mod(g, vec2(30., 40.))), q = fract(g)*vec2(40., 30.); float h = fract(sin(dot(c, vec2(12.99, 78.23)))*43758.5), aa = max(fwidth(q.x) + fwidth(q.y), .02), rd = min(min(q.x, 40. - q.x), min(q.y, 30. - q.y)), klink = step(h, .55);
+      fo = mix(fo, fo*vec3(1.75,1.55,1.38), klink); fo = mix(vec3(.30,.29,.27), fo, smoothstep(.5 - aa, .5 + aa, rd));
+      float vak = step(3., q.x)*step(q.x, 37.)*(step(4., q.y)*step(q.y, 9.) + step(21., q.y)*step(q.y, 26.))*step(.3, h); fo = mix(fo, vec3(.55), vak*smoothstep(.06 + aa, .06, abs(fract(q.x/2.5) - .5)*2.5)*(1. - smoothstep(50., 170., afst))*.7); }
+      diffuseColor.rgb *= fo;`); }; m.customProgramCacheKey = () => 'terrein'; return m; }
 function obMat(){ if (OBM) return OBM; const a = (c, foto, t, o) => { const m = std(0xffffff, {roughness:1}); m.color.setRGB(...c, THREE.LinearSRGBColorSpace); return aarde(m, foto, t, o); };
   const hal = tex(256, 128, (c, w, h) => { c.fillStyle = '#f2f2f0'; c.fillRect(0, 0, w, h); for (let x = 0; x < w; x += 8){ c.fillStyle = 'rgba(0,0,0,.10)'; c.fillRect(x, 0, 2, h); c.fillStyle = 'rgba(255,255,255,.35)'; c.fillRect(x + 3, 0, 2, h); } c.fillStyle = '#54585c'; c.fillRect(0, h - 12, w, 12); c.fillStyle = 'rgba(40,40,40,.28)'; c.fillRect(0, 0, w, 5); c.fillStyle = '#6f777d'; c.fillRect(20, h - 62, 52, 52); c.fillStyle = 'rgba(0,0,0,.25)'; for (let y = h - 58; y < h - 12; y += 9) c.fillRect(20, y, 52, 2); c.fillStyle = '#27323a'; c.fillRect(112, h - 58, 120, 18); c.fillStyle = '#dfe6ea'; for (let x = 134; x < 232; x += 24) c.fillRect(x, h - 58, 2, 18); }, true);
   const sp = tex(128, 32, (c, w, h) => { c.fillStyle = '#6a6259'; c.fillRect(0, 0, w, h); const r = rng(5); for (let i = 0; i < 420; i++){ c.fillStyle = ['#5c544b','#7d756a','#4f4840','#857c71'][i % 4]; c.fillRect(r()*w, r()*h, 3, 2); } c.fillStyle = '#7f7a72'; c.fillRect(2, 8, w - 4, 14); c.fillStyle = 'rgba(0,0,0,.3)'; c.fillRect(2, 21, w - 4, 2); }, true);
@@ -3220,7 +3264,7 @@ function obMat(){ if (OBM) return OBM; const a = (c, foto, t, o) => { const m = 
   const top = tex(1024, 144, (c, w, h) => c.drawImage(B.gevel.image, 0, B.gevel.image.height*.42, B.gevel.image.width, B.gevel.image.height*.1406, 0, 0, w, h), true);
   const topM = std(0xffffff, {map:top, vertexColors:true, roughness:.95, side:DS2}); topM.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb = vec3(mix(1., dot(diffuseColor.rgb, vec3(.333))/.137, vColor.g > .5 ? .15 : .75));'); };
   return OBM = {top:topM, bos:a([.80,.64,.40], B.gras, 2.5, {macro:1, ver:.5}), heide:a([1.25,.80,.80], B.gras, 2.5, {macro:1.1, ver:.5}), duin:a([1.9,1.5,1.3], B.gras, 2.5, {macro:1.1, ver:.6}), ruig:a([1.25,1.05,.72], B.gras, 2.5, {macro:1, ver:.6}), tuin:a([.9,.95,.82], B.gras, 2.5, {macro:.9, ver:.6}), zand:a([2.6,2.0,1.5], B.gras, 2.5, {macro:.6, ver:.6}),
-    tegel:tegelG, hout:std(0xffffff, {map:LAND.plank.map, vertexColors:true, roughness:.9, side:DS2}), kozijn:std(0xffffff, {map:koz, roughness:.35, side:DS2}), talud:(() => { const x = std(0xffffff, {roughness:1, side:DS2}); x.color.setRGB(.95, 1, .8, THREE.LinearSRGBColorSpace); return aarde(x, B.gras, 2.5, {macro:.9, ver:.6}); })(), talT:std(0x9d9a92, {map:B.tegel, roughness:.95, side:DS2}), scherm:std(0xffffff, {map:sch, roughness:.8, side:DS2}), erf:a([.62,.62,.63], B.asfalt, 4, {macro:.7, ver:.5}), hal:std(0xffffff, {map:hal, vertexColors:true, roughness:.6, metalness:.15, side:DS2}), heg:a([.55,.7,.4], B.gras, 1.2, {macro:.6, ver:.2}), kap:std(0xd9d9d6, {roughness:.6, metalness:.3, side:DS2}), spoor:std(0xffffff, {map:sp, roughness:1, side:DS2, polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-2}), toren:std(0xc9c4ba, {roughness:.85, side:DS2}) }; }
+    tegel:tegelG, hout:std(0xffffff, {map:LAND.plank.map, vertexColors:true, roughness:.9, side:DS2}), kozijn:std(0xffffff, {map:koz, roughness:.35, side:DS2}), talud:(() => { const x = std(0xffffff, {roughness:1, side:DS2}); x.color.setRGB(.95, 1, .8, THREE.LinearSRGBColorSpace); return aarde(x, B.gras, 2.5, {macro:.9, ver:.6}); })(), talT:std(0x9d9a92, {map:B.tegel, roughness:.95, side:DS2}), scherm:std(0xffffff, {map:sch, roughness:.8, side:DS2}), erf:terrein(a([.62,.62,.63], B.asfalt, 4, {macro:.45, ver:.5})), hal:std(0xffffff, {map:hal, vertexColors:true, roughness:.6, metalness:.15, side:DS2}), heg:a([.55,.7,.4], B.gras, 1.2, {macro:.6, ver:.2}), kap:std(0xd9d9d6, {roughness:.6, metalness:.3, side:DS2}), spoor:std(0xffffff, {map:sp, roughness:1, side:DS2, polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-2}), toren:std(0xc9c4ba, {roughness:.85, side:DS2}) }; }
 const OBG = {a:'tuin', b:'erf', c:'tegel', w:'water', o:'bos', k:'akker', t:'bloem', s:'tuin', u:'tuin', p:'park', h:'heide', n:'ruig', r:'grind', v:'park', x:'zand'};   // gras (g, e) laat de weilanden van de grondlaag zien
 // bruggen over het spoor en vaarten eronder in een stuk; ook het stuk ervoor en erna moet weten waar een talud ligt
 const KRUISB = {reis:null, m:new Map()};
@@ -3247,6 +3291,8 @@ function zijReken(ci){ const s0 = ci*CH, sm = s0 + CH/2; let q = baanKaart().get
     const L = Q.length - 1; T.push({f:w.f, O, d0:(om ? w.f & 8 : w.f & 4) && Q[0] ? Q[0][0] : null, d1:(om ? w.f & 4 : w.f & 8) && Q[L] ? Q[L][0] : null, nr:Math.abs(Math.round(w.P[0]*3 + w.P[1]))}); }
   // twee stukken spoor die op elkaar aansluiten delen een punt, anders valt er een gat van 5 m
   for (const t of T) for (let j = N - 2; j >= 0; j--) if (t.O[j] === t.O[j] && t.O[j+1] !== t.O[j+1]) for (const q of T) if (q !== t && q.O[j+1] === q.O[j+1] && q.O[j] !== q.O[j] && Math.abs(q.O[j+1] - t.O[j]) < 1.3){ t.O[j+1] = q.O[j+1]; break; }
+  // een spoor dat schuin over meer andere sporen heen snijdt, ligt in het echt op een andere hoogte: weg ermee
+  { const weg = T.filter(t => { let n = 0; for (let j = 0; j < N - 4; j++) if (Math.abs(t.O[j+4] - t.O[j]) > 11) return true; for (const q of T) if (q !== t) for (let j = 4; j < N - 5; j++){ const a = t.O[j] - q.O[j], b = t.O[j+1] - q.O[j+1]; if (a*b < 0 && Math.abs((t.O[j+4] - q.O[j+4]) - (t.O[j-4] - q.O[j-4])) > 11 && Math.abs(t.O[j+4] - t.O[j-4]) > Math.abs(q.O[j+4] - q.O[j-4])){ n++; break; } } return n > 1; }); for (const t of weg) T.splice(T.indexOf(t), 1); }
   // welk spoor is ons tweede? stemmen per 5 m, uitgesmeerd over 60 m
   const st = new Float32Array(N), c = new Float32Array(N); for (let j = 0; j < N; j++) for (const t of T) if (!(t.f & 1)){ const o = t.O[j]; if (o > -6.6 && o < -2.6) st[j] += 1.5; else if (o > 2.6 && o < 6.6) st[j] -= 1; } for (let j = 0; j < N; j++){ let x = 0; for (let i = -6; i <= 6; i++) x += st[clamp(j + i, 0, N - 1)]; c[j] = x < -.5 ? 1 : 0; }
   const uit = []; for (const t of T){ const O = t.O; let ver = 0; for (let j = 0; j < N; j++){ let x = 0; for (let i = -5; i <= 5; i++) x += c[clamp(j + i, 0, N - 1)]; let o = O[j] - 4.4*x/11; o = o > 0 ? o < 4 ? o*1.425 : o + 1.7 : o < -4.5 ? o > -8.5 ? -4.5 + (o + 4.5)*1.425 : o - 1.7 : NaN; O[j] = o; ver = Math.max(ver, o > 0 ? o : o < 0 ? -4.5 - o : 0); } if (ver > 5.2) uit.push(t); }
@@ -3256,8 +3302,9 @@ function zijReken(ci){ const s0 = ci*CH, sm = s0 + CH/2; let q = baanKaart().get
   for (const t of uit) for (const [los, kant] of [[q && q[3], 0], [q && q[4], 1]]) if (los){ const e = kant ? CH - 8 - t.nr % 7*6 : 8 + t.nr % 7*6; let had = false; for (let j = 0; j < N; j++) if (kant ? j*5 - 60 > e : j*5 - 60 < e){ if (t.O[j] === t.O[j]) had = true; t.O[j] = NaN; } if (had) t[kant ? 'd1' : 'd0'] = e; }
   // op een ophoging tellen alleen de sporen mee die aansluiten; de rest ligt in het echt elders
   const hh = [], lo = new Float32Array(N).fill(0), hi = new Float32Array(N).fill(0); for (let j = 0; j < N; j++){ const s = s0 - 60 + j*5; hh.push(Math.abs(baanH(s)) < .06); const A = uit.map(t => t.O[j]).filter(o => o === o).sort((a, b) => a - b); const rq = hoogStops().find(q => q.code === 'RV' && s > q.a - q.L && s < q.b + q.L), rv = !!rq, g = rv ? 7 : 20; if (baanH(s) < -.06) for (const t of uit) if (Math.abs(t.O[j]) < 32) t.O[j] = NaN; let a = 3.7, b = -8.2; for (const o of A) if (o > 0 && o - a < g && o < 60) a = o + 3.4; for (const o of A.reverse()) if (o < 0 && b - o < g && o > -65) b = o - 3.4; hi[j] = a; lo[j] = b; if (rv && !hh[j]) for (const t of uit){ const o = t.O[j]; if (o > a && o < a + 7 || o < b && o > b - 7 || (o > a || o < b) && s > rq.w0 - 15 && s < rq.w1 + 15) t.O[j] = NaN; else if (o < b || o > a) (t.laag = t.laag || new Set()).add(j); } }
-  // een los stukje korter dan 25 m is geen spoor
-  for (const t of uit){ let a = -1; for (let j = 0; j <= N; j++){ const ok = j < N && t.O[j] === t.O[j] && (hh[j] || t.laag && t.laag.has(j) || t.O[j] > lo[j] && t.O[j] < hi[j]); if (ok && a < 0) a = j; if (!ok){ if (j < N) t.O[j] = NaN; if (a >= 0 && j - a < 6 && a > 0 && j < N && !uit.some(q => q !== t && (Math.abs(q.O[a] - t.O[a]) < .02 || Math.abs(q.O[j-1] - t.O[j-1]) < .02))) for (let i = a; i < j; i++) t.O[i] = NaN; a = -1; } } }
+  // een los stukje korter dan 25 m is geen spoor; ligt het alleen in het veld, ver van elk ander spoor, dan moet het langer dan 170 m zijn
+  const eenzaam = (t, a, j) => { let n = 0; for (let i = a; i < j; i++) if (Math.abs(t.O[i] + 2.2) < 16 || uit.some(q => q !== t && Math.abs(q.O[i] - t.O[i]) < 9)) n++; return n < (j - a)*.2; };
+  for (const t of uit){ let a = -1; for (let j = 0; j <= N; j++){ const ok = j < N && t.O[j] === t.O[j] && (hh[j] || t.laag && t.laag.has(j) || t.O[j] > lo[j] && t.O[j] < hi[j]); if (ok && a < 0) a = j; if (!ok){ if (j < N) t.O[j] = NaN; if (a >= 0 && (j - a < 6 || j - a < 35 && eenzaam(t, a, j)) && a > 0 && j < N && !uit.some(q => q !== t && (Math.abs(q.O[a] - t.O[a]) < .02 || Math.abs(q.O[j-1] - t.O[j-1]) < .02))) for (let i = a; i < j; i++) t.O[i] = NaN; a = -1; } } }
   const Z = uit.filter(t => t.O.some(o => o === o)); Z.op = (s, o, m) => { const x = (s - s0 + 60)/5, j = clamp(Math.floor(x), 0, N - 2); for (const t of Z){ const a = t.O[j]; if (Math.abs(a - o) < m || Math.abs(t.O[j+1] - o) < m) return true; } return false; }; Z.binnen = (s, o) => { const j = clamp(Math.round((s - s0 + 60)/5), 0, N - 1); return o > lo[j] && o < hi[j]; }; Z.s0 = s0; Z.lo = lo; Z.hi = hi; return Z; }
 function bouwZijsporen(g, ci, Z, live){ const s0 = ci*CH, J0 = 12, J1 = 52, buf = new Map(), w = []; for (let j = J0; j <= J1; j++){ const p = padOp(s0 - 60 + j*5); w.push([p.x, p.z, Math.cos(p.h), Math.sin(p.h)]); }
   const B2 = m => { let b = buf.get(m); if (!b) buf.set(m, b = {pos:[], uv:[], ix:[]}); return b; }, strook = (t, a, b, prof, mat, us = .3, vs = .3, midden = false) => { const q = B2(mat), n = prof.length; let i = q.pos.length/3; for (let j = a; j <= b; j++){ const [x, z, c, s] = w[j - J0], o = t.O[j]; for (const [d, y] of prof){ q.pos.push(x - c*(o + d), y, z + s*(o + d)); q.uv.push((midden ? d + 1.32 : o + d)*us, (s0 + j*5)*vs); } if (j < b){ for (let k = 0; k < n - 1; k++) q.ix.push(i+k, i+k+1, i+k+n, i+k+1, i+k+n+1, i+k+n); i += n; } } };
@@ -3267,7 +3314,8 @@ function bouwZijsporen(g, ci, Z, live){ const s0 = ci*CH, J0 = 12, J1 = 52, buf 
         strook(t, a, b, [[-4.6,.16],[4.6,.16]], M.grind); strook(t, a, b, dicht ? [[-3.1,.05],[-2.1,.58],[-1.4,.64],[1.4,.64],[2.1,.58],[3.1,.05]] : [[-3,.05],[-1.6,.64],[1.6,.64],[3,.05]], M.grind); if (!dicht) strook(t, a, b, [[-1.32,.655],[1.32,.655]], oud, 1/2.64, 1/.6, true);
         for (const x of [-.7175, .7175]){ if (dicht) strook(t, a, b, [[x-.07,.735],[x-.016,.76],[x-.036,.888]], M.railzijde); else strook(t, a, b, [[x-.05,.66],[x-.036,.888]], M.railzijde); if (dicht) strook(t, a, b, [[x+.036,.888],[x+.016,.76],[x+.07,.735]], M.railzijde); else strook(t, a, b, [[x+.036,.888],[x+.05,.66]], M.railzijde); strook(t, a, b, [[x-.036,.888],[x-.02,.9],[x+.02,.9],[x+.036,.888]], M.rail); }
         if (dicht) for (let s = (a - 12)*5 + .3; s < (b - 12)*5; s += .6){ const x = s/5 + 12, i = Math.min(b - 1, Math.floor(x)), o = t.O[i] + (t.O[i+1] - t.O[i])*(x - i); if (Math.abs(o) < 34) L.push([s0 + s, o]); }
-        if (t.f & 2) for (let i = a; i < b; i += 2){ const e = Math.min(b, i + 2), pt = (j, y) => { const [x, z, c, s] = w[j - J0], o = t.O[j]; return new THREE.Vector3(x - c*o, y, z + s*o); }, hang = j => { const f = ((((s0 + j*5 - 60 - 30) % 60) + 60) % 60)/60; return RAIL_Y + 6.75 - 3.2*f*(1 - f); }; draad.push(pt(i, RAIL_Y + 5.5), pt(e, RAIL_Y + 5.5), pt(i, hang(i)), pt(e, hang(e)), pt(i, RAIL_Y + 5.5), pt(i, hang(i))); } }
+        let heel = b - a; for (let i = a - 1; i >= 0 && t.O[i] === t.O[i]; i--) heel++; for (let i = b + 1; i < 65 && t.O[i] === t.O[i]; i++) heel++;   // onder een kort los stukje geen draad
+        if (t.f & 2 && heel > 16) for (let i = a; i < b; i += 2){ const e = Math.min(b, i + 2), pt = (j, y) => { const [x, z, c, s] = w[j - J0], o = t.O[j]; return new THREE.Vector3(x - c*o, y, z + s*o); }, hang = j => { const f = ((((s0 + j*5 - 60 - 30) % 60) + 60) % 60)/60; return RAIL_Y + 6.75 - 3.2*f*(1 - f); }; draad.push(pt(i, RAIL_Y + 5.5), pt(e, RAIL_Y + 5.5), pt(i, hang(i)), pt(e, hang(e)), pt(i, RAIL_Y + 5.5), pt(i, hang(i))); } }
       a = -1; }
     for (const [d, r] of [[t.d0, 1], [t.d1, -1]]) if (d !== null && d >= 0 && d < CH){ const j = clamp(Math.round(d/5) + 12 + r, 0, 64), o = t.O[j]; if (o === o && Math.abs(o) > 8) bouwStootblok(g, s0 + d + r*2, o, r); } }
   if (L.length){ const n = Math.min(L.length, 3200), im = new THREE.InstancedMesh(G.bielsZ, M.biels, n), c = new THREE.Color(), rk = rng(ci + 41); for (let i = 0; i < n; i++){ const p = padOp(L[i][0]); Q.setFromAxisAngle(Y, p.h); im.setMatrixAt(i, m4.compose(new THREE.Vector3(p.x - Math.cos(p.h)*L[i][1], .61, p.z + Math.sin(p.h)*L[i][1]), Q, een)); im.setColorAt(i, c.setScalar(.7 + rk()*.4)); } im.receiveShadow = true; g.add(im); }
@@ -3291,6 +3339,7 @@ function* bouwEcht(g, s0, s1, ci, d, r, anim, live, dienstWeg, Z){
   const bocht = padOp(s1 + 100).h - padOp(s0 - 100).h, straal = 400/Math.max(.05, Math.abs(bocht)), maxO = k => (bocht > 0 ? 1 : -1) === -k || Math.abs(bocht) < .2 ? 325 : Math.min(325, straal*.8);
   // de punten van de eigen baan verderop: niets mag daar op vallen
   const P = []; for (let s = s0 - 900; s <= s1 + 900; s += 12){ const p = padOp(s); P.push([p.x, p.z, s]); }
+  const P2 = []; for (let s = s0 - 2600; s <= s1 + 2600; s += 14) P2.push(pt(s, 0, 0), pt(s, -4.5, 0)); const vrij2 = (p, R) => { for (const q of P2) if ((q[0] - p.x)**2 + (q[2] - p.z)**2 < R*R) return false; return true; };   // ook de kruin blijft van beide sporen af, ook waar de lijn met een lus terugkomt
   const vrijBaan = (x, z, R) => { for (const p of P) if ((p[0] - x)**2 + (p[1] - z)**2 < R*R) return false; return true; };
   /* kruisingen eerst: die houden een strook vrij */
   const kr = kruisVan(ci, d), brug = kr.brug, bak = kr.bak, stroken = [...kr.stroken]; for (const c of [ci - 1, ci + 1]){ const q = kruisVan(c); if (q) stroken.push(...q.stroken); }
@@ -3315,6 +3364,7 @@ function* bouwEcht(g, s0, s1, ci, d, r, anim, live, dienstWeg, Z){
   if (nat){ yield; /* water: uit de kaart met vakjes van 12,5 m een vloeiende oeverlijn trekken (gladgestreken vakjes, daar een hoogtelijn doorheen); eerst een ruige oever, daarop het water */
     const V5 = 12.5, n0 = 72, i0 = Math.floor(d.E/V5) - 36, j0 = Math.floor(d.N/V5) - 36, W = new Uint8Array(n0*n0), RV = BAAN.U.find(u => u.code === 'RV' && u.b > s0 && u.a < s1), pos = [[], []]; for (let j = 0; j < n0; j++) for (let i = 0; i < n0; i++) W[j*n0 + i] = d.klasEN((i0 + i + .5)*V5, (j0 + j + .5)*V5) === 119 ? 1 : 0;
     for (const v of d.V) for (let i = 0; i < v.b.length; i += 8){ const w = v.b[i+3]/2, l = v.b[i+4]/2, c = Math.cos(v.b[i+2]), q = Math.sin(v.b[i+2]), E = v.b[i] + v.X, N = v.b[i+1] + v.Y; if (Math.abs(E - d.E) < 440 && Math.abs(N - d.N) < 440 && !(RV && d.klasEN(E, N) === 119)) for (const a of [-w*.7, 0, w*.7]) for (const b of [-l*.7, 0, l*.7]){ const x = Math.floor((E + a*c - b*q)/V5) - i0, y = Math.floor((N + a*q + b*c)/V5) - j0; if (x >= 0 && y >= 0 && x < n0 && y < n0) W[y*n0 + x] = 0; } }
+    if (RV) for (const [dx, dy] of [[1,0],[0,1],[1,1],[1,-1]]) for (let j = 8; j < n0 - 8; j++) for (let i = 8; i < n0 - 8; i++) if (!W[j*n0 + i] && /[rv]/.test(String.fromCharCode(d.klasEN((i0 + i + .5)*V5, (j0 + j + .5)*V5)))){ let a = 0, b = 0; for (let t = 1; t < 8; t++){ if (W[(j + dy*t)*n0 + i + dx*t] === 1) a = 1; if (W[(j - dy*t)*n0 + i - dx*t] === 1) b = 1; } if (a && b) W[j*n0 + i] = 2; } if (RV) for (let i = 0; i < W.length; i++) if (W[i]) W[i] = 1;
     const gl = (s, o, x0) => { if (RV && !x0 && Math.abs(o) < 48 && s > RV.w0 - 30 && s < RV.w1 + 30) return Math.max(gl(s, o, 1), Math.min(gl(s, -50, 1), gl(s, 50, 1))); if (o > -12.8 && o < 10 && !(RV && s > RV.a && s < RV.b)) return 0; const [E, N] = d.los(s, o), x = E/V5 - .5 - i0, y = N/V5 - .5 - j0, i = Math.round(x), j = Math.round(y), t = x - i, u = y - j; if (i < 1 || j < 1 || i > n0 - 2 || j > n0 - 2) return 0; const a = [.5*(.5-t)**2, .75 - t*t, .5*(.5+t)**2], b = [.5*(.5-u)**2, .75 - u*u, .5*(.5+u)**2]; let z = 0; for (let q = 0; q < 3; q++) for (let p = 0; p < 3; p++) z += a[p]*b[q]*W[(j+q-1)*n0 + i+p-1]; return z; };
     const nS = LICHT ? 16 : 28, Os = []; for (let o = -maxO(-1); o < -13; o += LICHT ? 11 : 7) Os.push(o); if (RV) Os.push(-12.8, -6, 0, 5); else Os.push(-12.8); for (let o = 10, e = maxO(1); o < e; o += LICHT ? 11 : 7) Os.push(o); Os.push(maxO(1)); let vR = null; for (let i = 0; i <= nS; i++){ const s = s0 + CH*i/nS, R = Os.map(o => gl(s, o)); if (vR) for (let j = 0; j < Os.length - 1; j++){ const H = [[s - CH/nS, Os[j], vR[j]], [s - CH/nS, Os[j+1], vR[j+1]], [s, Os[j+1], R[j+1]], [s, Os[j], R[j]]]; if (H.every(h => h[2] < .2)) continue;
         for (const [m, dr] of [[0, .2], [1, .42]]){ let P = []; for (let e = 0; e < 4; e++){ const A = H[e], B = H[(e+1) % 4]; if (A[2] >= dr) P.push(A); if (A[2] >= dr !== B[2] >= dr){ const t = (dr - A[2])/(B[2] - A[2]); P.push([A[0] + (B[0]-A[0])*t, A[1] + (B[1]-A[1])*t, dr]); } } if (!m){ const V = P; P = []; for (let e = 0; e < V.length; e++){ const A = V[e], B = V[(e+1) % V.length]; if (A[2] <= .42) P.push(A); if (A[2] <= .42 !== B[2] <= .42){ const t = (.42 - A[2])/(B[2] - A[2]); P.push([A[0] + (B[0]-A[0])*t, A[1] + (B[1]-A[1])*t, .42]); } } } const Q = P.map(p => pt(p[0], p[1], m ? .085 : .07)); for (let e = 1; e < Q.length - 1; e++) pos[m].push(...Q[0], ...Q[e], ...Q[e+1]); } }
@@ -3328,7 +3378,7 @@ function* bouwEcht(g, s0, s1, ci, d, r, anim, live, dienstWeg, Z){
     const q = rng(Math.round(c[0]*13 + c[1]*7)), jr = soort >> 1 & 3, groot = soort & 16, hal = groot && H < 14 && jr > 0 && (c[2] === 98 || q() < .5), hoog = !hal && H > (jr < 1 ? 23 : 14), licht = q() < [.12, .25, .4, .5][jr], t = .75 + q()*.35, q64 = x => Math.round(x*64)/64;
     const kl = hal ? [[.95,.95,.93],[.72,.75,.78],[.42,.52,.66],[.85,.82,.74],[.36,.40,.42]][Math.floor(q()*5)] : hoog ? [q64(.7 + q()*.32), .72 + q()*.25, .68 + q()*.25] : muurKleur(c[0] + d.E, c[1] + d.N, jr), wand = hal ? 'hal' : hoog ? 'kantoor' : 'muur', dak = soort & 1 ? (q() < .6 ? [.48 + q()*.12, .27 + q()*.06, .2] : [.25, .26, .28]) : [.36 + q()*.08, .37 + q()*.08, .4 + q()*.08], n = ring.length, sU = hal ? 14 : hoog ? 4.5 : 6, sV = hoog ? 3.5 : 6, U = l => hal ? Math.max(1, Math.round(l/sU)) : Math.max(.5, Math.round(l/sU*2)/2);
     let opp = 0; for (let i = 0; i < n; i++){ const a = ring[i], b = ring[(i+1)%n]; opp += a[0]*b[1] - b[0]*a[1]; } if (opp > 0) ring.reverse();
-    const top = zadel ? goot : H, vv = hal ? 1 : top/sV; for (let i = 0; i < n; i++){ const a = ring[i], b = ring[(i+1)%n], u = U(Math.hypot(b[0]-a[0], b[1]-a[1])); vier(wand, [a[0],0,a[1]], [b[0],0,b[1]], [b[0],top,b[1]], [a[0],top,a[1]], [0,0,u,0,u,vv,0,vv], kl); }
+    const top = zadel ? goot : H, vv = hal ? 1 : top/sV, dicht = hoog && H > 32 && Math.abs(opp)/2 < 110; for (let i = 0; i < n; i++){ const a = ring[i], b = ring[(i+1)%n], u = U(Math.hypot(b[0]-a[0], b[1]-a[1])); vier(wand, [a[0],0,a[1]], [b[0],0,b[1]], [b[0],top,b[1]], [a[0],top,a[1]], dicht ? [0,.08,u,.08,u,.08,0,.08] : [0,0,u,0,u,vv,0,vv], kl); }
     if (zadel){ const l1 = Math.hypot(ring[1][0]-ring[0][0], ring[1][1]-ring[0][1]), l2 = Math.hypot(ring[2][0]-ring[1][0], ring[2][1]-ring[1][1]), z = l1 >= l2 && !(l1 < l2*1.9 && zadel === 2) ? 0 : 1, [a, b, c2, e] = [0,1,2,3].map(i => ring[(i + z) % 4]), mi = (p, w) => [(p[0]+w[0])/2, H, (p[1]+w[1])/2], n1 = mi(b, c2), n0 = mi(e, a), V = p => [p[0], goot, p[1]]; vier('pannen', V(a), V(b), n1, n0, [0,0,1,0,1,1,0,1], dak); vier('pannen', V(c2), V(e), n0, n1, [0,0,1,0,1,1,0,1], dak); const tl = Math.hypot(c2[0]-b[0], c2[1]-b[1])/6, th = (H - goot)/.84, tw = hal ? 'plat' : 'top'; drie(tw, V(b), V(c2), n1, [0,0,tl,0,tl/2,th], kl); drie(tw, V(e), V(a), n0, [0,0,tl,0,tl/2,th], kl); }
     else if (n === 4) vier('plat', ...ring.map(p => [p[0], H, p[1]]), [0,0,1,0,1,1,0,1], dak); else { const tr = THREE.ShapeUtils.triangulateShape(ring.map(p => new THREE.Vector2(p[0], p[1])), []); for (const t3 of tr) drie('plat', ...t3.map(i => [ring[i][0], H, ring[i][1]]), [0,0,1,0,1,1], dak); }
     if (hoog && n === 4 && H > 18){ const a = ring[0], b = ring[2], x = (a[0]+b[0])/2, z = (a[1]+b[1])/2, w = 2.2, R4 = [[x-w,z-w],[x-w,z+w],[x+w,z+w],[x+w,z-w]]; for (let i = 0; i < 4; i++){ const p = R4[i], v = R4[(i+1)%4]; vier('plat', [p[0],H,p[1]], [v[0],H,v[1]], [v[0],H+2.8,v[1]], [p[0],H+2.8,p[1]], [0,0,1,0,1,1,0,1], dak); } vier('plat', ...R4.map(p => [p[0], H+2.8, p[1]]), [0,0,1,0,1,1,0,1], dak); } };
@@ -3350,7 +3400,7 @@ function* bouwEcht(g, s0, s1, ci, d, r, anim, live, dienstWeg, Z){
   yield;
   /* wegen, vaarten, geluidsschermen en hoogspanning */
   const BEZ0 = new Set(bezet), STRAAT = new Set(), WAND = [], BUUR = []; let nWand = 0; for (const v of d.V) for (let i = 0; i < v.b.length; i += 8) if (!(v.b[i+7] & 24) && v.b[i+3]*v.b[i+4] > 40 && v.b[i+3]*v.b[i+4] < 260 && Math.abs(v.b[i] + v.X - d.E) < 420 && Math.abs(v.b[i+1] + v.Y - d.N) < 420 && v.b[i+6] > 5) BUUR.push([v.b[i+6], v.b[i+5], v.b[i+7]]); mat.tuin2 = m.tegel;
-  let nW = 0; const keten = []; { const eind = new Map(), L = []; for (const v of d.V) for (const l of v.l){ let x = l[2], y = l[3]; const q = [[x, y]]; for (let i = 4; i < l.length; i += 2) q.push([x += l[i], y += l[i+1]]); if (l[0] === 'H' || q.some(p => Math.abs(p[0] - d.E) < 480 && Math.abs(p[1] - d.N) < 480)) L.push({so:l[0], br:l[1], q}); }
+  let nW = 0; const TUI = [], keten = []; { const eind = new Map(), L = []; for (const v of d.V) for (const l of v.l){ let x = l[2], y = l[3]; const q = [[x, y]]; for (let i = 4; i < l.length; i += 2) q.push([x += l[i], y += l[i+1]]); if (l[0] === 'H' || q.some(p => Math.abs(p[0] - d.E) < 480 && Math.abs(p[1] - d.N) < 480)) L.push({so:l[0], br:l[1], q}); }
     for (const l of L){ const k = l.so + l.q[0]; if (!eind.has(k)) eind.set(k, l); } const heeft = new Set(L.map(l => l.so + l.q[l.q.length-1])); for (const pas of [0, 1]) for (const l of L){ if (l.in || !pas && heeft.has(l.so + l.q[0])) continue; let nu = l; l.in = true; const q = [...l.q]; let br = l.br; while (l.so !== 'H'){ const v = eind.get(nu.so + nu.q[nu.q.length-1]); if (!v || v.in) break; v.in = true; q.push(...v.q.slice(1)); br = Math.max(br, v.br); nu = v; } keten.push({so:l.so, br, q}); } }
   const weg = (l) => { const F = []; for (let i = 0; i < l.q.length - 1; i++){ const a = l.q[i], b = l.q[i+1], n = Math.max(1, Math.ceil(Math.hypot(b[0]-a[0], b[1]-a[1])/12)); for (let j = i ? 1 : 0; j <= n; j++) F.push([a[0] + (b[0]-a[0])*j/n, a[1] + (b[1]-a[1])*j/n]); }
     const uit = []; let nu = null, kr = false, v0 = null; for (const p of F){ if (d.bin(p[0], p[1], 690)){ nu = null; v0 = null; continue; } if (Math.abs(p[0] - d.E) > 460 || Math.abs(p[1] - d.N) > 460){ nu = null; continue; } const q = d.proj(p[0], p[1], true); if (q[0] < s0 - 26 || q[0] > s1 + 26 || Math.abs(q[1]) > maxO(q[1] > 0 ? 1 : -1)){ nu = null; v0 = null; continue; } if (v0 && v0[1]*q[1] < 0) kr = true; v0 = q; if (!nu) uit.push(nu = []); nu.push(q); } return [uit.filter(q => q.length > 1), kr]; };
@@ -3369,12 +3419,21 @@ function* bouwEcht(g, s0, s1, ci, d, r, anim, live, dienstWeg, Z){
         for (let t = 6; t <= L - 2; t += 6){ const goed = t + 6 <= L - 2 && [2, 11].every(q => [0, 6].every(u => { const S2 = s + us*(t+u) - uo*z*(w+q), O2 = o + uo*(t+u) + us*z*(w+q), a = Math.abs(O2); if (a < 146 || a > 318 || S2 < s0 + 1 || S2 > s1 - 1 || a > maxO(Math.sign(O2)) - 6) return false; const k = d.klas(S2, O2); if (k !== 97 && k !== 99 || BEZ0.has(cel(S2, O2)) || STRAAT.has(Math.round(S2/4)*1000 + Math.round(O2/4))) return false; const c = naast(S2, O2); return !inStrook(c.x, c.z, 4) && vrijBaan(c.x, c.z, 60); })); if (goed){ if (van === null) van = t; if (t - van >= 42){ zet1(van, t + 6); van = null; } } else if (van !== null){ zet1(van, t); van = null; } } if (van !== null) zet1(van, L - 2); } }
   function keerlus(a, b, l){ const w = l.br/2, A = pt(a[0], a[1], .102), C = pt(b[0], b[1], .102), ll = Math.hypot(A[0]-C[0], A[2]-C[2]) || 1, ux = (A[0]-C[0])/ll, uz = (A[2]-C[2])/ll, R = l.br < 5 ? w + .7 : Math.min(8, w + 3), n = 18, nm = l.so === 'S' && l.br < 5 ? 'padkop' : 'weg', ter = R - 1; mat.padkop = omgMat().F; const mx = A[0] - ux*ter, mz = A[2] - uz*ter, P = i => [mx + R*Math.cos(i*6.2832/n), .102, mz + R*Math.sin(i*6.2832/n)]; if (inStrook(mx, mz, R)) return;
     for (let i = 0; i < n; i++){ const p = P(i), q = P(i+1), t = v => [(v[0]-mx)/3, (v[2]-mz)/3]; drie(nm, [mx, .102, mz], q, p, [0, 0, ...t(q), ...t(p)]); } const H = t => [mx + ux*(R + .5) - uz*t, mz + uz*(R + .5) + ux*t], h = Math.min(R, 3.2), st = (t0, y0, t1, y1, q) => { const a = H(t0), b = H(t1); g.add(staaf(new THREE.Vector3(a[0], y0, a[1]), new THREE.Vector3(b[0], y1, b[1]), q, M.hekhout || (M.hekhout = std(0xb9b4a6, {roughness:.95})))); }; for (const t of [-h, 0, h]) st(t, 0, t, 1.15, .07); for (const y of [.55, 1]) st(-h, y, h, y, .05); }
-  function wegStrook(p, l, onder){ const w = l.br/2, W3 = p.map(([s, o]) => { const q = pt(s, o, .09); return {x:q[0], z:q[2], s, o, h:0}; }); if (W3.length < 2) return; const n = W3.length, nm = (onder ? 'u' : 'w') + l.so + l.br; mat[nm] = l.so === 'A' ? omgSnelweg(Math.max(2, Math.min(5, Math.round((l.br - 3)/3.5)))) : l.so === 'S' ? l.br < 5 ? omgMat().F : omgMat().L : l.br < 5 ? omgMat().L : omgMat().P; const S = l.so === 'S', yw = S ? l.br < 5 ? .1 : .09 : .1, klW = q => String.fromCharCode(d.klas(q.s, q.o)), geparkeerd = []; let len = 0; const rand = W3.map((q, i) => { const a = W3[Math.max(0, i-1)], b = W3[Math.min(n-1, i+1)], ll = Math.hypot(b.x-a.x, b.z-a.z) || 1; return [-(b.z-a.z)/ll, (b.x-a.x)/ll]; });
-    for (let i = 0; i < n - 1; i++){ const a = W3[i], b = W3[i+1], dl = Math.hypot(b.x-a.x, b.z-a.z); if (Math.max(a.s, b.s) <= s0 || Math.min(a.s, b.s) >= s1){ len += dl; continue; } const band = (n, w, y, t) => vier(n, ...[[a, i, 1],[b, i+1, 1],[b, i+1, -1],[a, i, -1]].map(([q, j, z]) => [q.x + rand[j][0]*w*z, y, q.z + rand[j][1]*w*z]), t), vrij = !inStrook((a.x+b.x)/2, (a.z+b.z)/2, w*.5); if (vrij) band(nm, w, yw, [1,len/12,1,(len+dl)/12,0,(len+dl)/12,0,len/12]);
+  // een snelweg naast het spoor over een grote rivier ligt op een eigen brug: dek, randen en pijlers, met een gelijkmatige oprit
+  function brugWeg(W3, l, u){ const H = Math.min(9.5, u.H*.92), w = l.br/2 + 1, hs = s => { const d = Math.max(u.w0 - 45 - s, s - u.w1 - 45, 0), t = clamp(1 - d/170, 0, 1); return H*t*t*(3 - 2*t); }; if (Math.abs(W3[0].s - W3[W3.length-1].s) < 1.5*Math.abs(W3[0].o - W3[W3.length-1].o)) return; for (const q of W3) q.h = hs(q.s); let sinds = 0;
+    for (let i = 0; i < W3.length - 1; i++){ const a = W3[i], b = W3[i+1], lo = Math.min(a.s, b.s); if (lo < s0 || lo >= s1 || Math.max(a.h, b.h) < .05) continue; const dx = b.x - a.x, dz = b.z - a.z, L = Math.hypot(dx, dz) || 1, nx = -dz/L*w, nz = dx/L*w, nat = Math.min(a.h, b.h) > H*.8, P = (q, z, y) => [q.x + nx*z, y, q.z + nz*z];
+      for (const z of [1, -1]){ const o = nat ? 1.5 : 0, A = P(a, z, a.h + .9), B = P(b, z, b.h + .9), v = nat ? 'dekrand' : 'taludw', f = nat ? z : z*(1 + 1.7*Math.max(a.h, b.h)/w); if (nat) vier(v, P(a, z, a.h - o), P(b, z, b.h - o), B, A, [0,0,3,0,3,1,0,1]); else vier(v, P(a, f, .04), P(b, f, .04), P(b, z, b.h + .05), P(a, z, a.h + .05), [0,0,3,0,3,3,0,3]); }
+      if (nat){ vier('dekrand', P(a, 1, a.h - 1.5), P(a, -1, a.h - 1.5), P(b, -1, b.h - 1.5), P(b, 1, b.h - 1.5), [0,0,3,0,3,1,0,1]); if (Math.floor(a.s/48) !== Math.floor(b.s/48) && !(u.tui && Math.abs(b.s - (u.w0 + u.w1)/2) < 126)){ const p = doos(w*1.7, H - 1.4, 2, M.beton, 0, 0, 0); p.position.set(b.x, (H - 1.4)/2, b.z); p.rotation.y = Math.atan2(dx, dz); p.castShadow = true; g.add(p); } } }
+    mat.dekrand = STR.dekrand = STR.dekrand || std(0xb9b7b0, {roughness:.9, side:DS2}); mat.taludw = OBM.talud;
+    if (u.tui && l.so === 'A') for (const S of [(u.w0 + u.w1)/2 - 128, (u.w0 + u.w1)/2 + 128]) if (S >= s0 && S < s1){ const i = W3.findIndex((q, i) => i && (q.s - S)*(W3[i-1].s - S) <= 0); if (i > 0) TUI.push([S, W3[i].o, w]); } }
+  function wegStrook(p, l, onder){ const w = l.br/2, W3 = p.map(([s, o]) => { const q = pt(s, o, .09); return {x:q[0], z:q[2], s, o, h:0}; }); if (W3.length < 2) return; const RV0 = !onder && BAAN.U.find(u => u.code === 'RV' && u.a - 260 < s1 && u.b + 260 > s0), RV = /[AN]/.test(l.so) && RV0; if (RV) brugWeg(W3, l, RV); const n = W3.length, nm = (onder ? 'u' : 'w') + l.so + l.br; mat[nm] = l.so === 'A' ? omgSnelweg(Math.max(2, Math.min(5, Math.round((l.br - 3)/3.5)))) : l.so === 'S' ? l.br < 5 ? omgMat().F : omgMat().L : l.br < 5 ? omgMat().L : omgMat().P; const S = l.so === 'S', yw = S ? l.br < 5 ? .1 : .09 : .1, klW = q => String.fromCharCode(d.klas(q.s, q.o)), geparkeerd = []; let len = 0; const rand = W3.map((q, i) => { const a = W3[Math.max(0, i-1)], b = W3[Math.min(n-1, i+1)], ll = Math.hypot(b.x-a.x, b.z-a.z) || 1; return [-(b.z-a.z)/ll, (b.x-a.x)/ll]; });
+    for (let i = 0; i < n - 1; i++){ const a = W3[i], b = W3[i+1], dl = Math.hypot(b.x-a.x, b.z-a.z); if (Math.max(a.s, b.s) <= s0 || Math.min(a.s, b.s) >= s1){ len += dl; continue; } const band = (n, w, y, t) => vier(n, ...[[a, i, 1],[b, i+1, 1],[b, i+1, -1],[a, i, -1]].map(([q, j, z]) => [q.x + rand[j][0]*w*z, y + q.h, q.z + rand[j][1]*w*z]), t), vrij = !inStrook((a.x+b.x)/2, (a.z+b.z)/2, w*.5) && !(RV0 && a.h < 1 && [-16, 0, 16].some(k => d.klas((a.s+b.s)/2, (a.o+b.o)/2 + k) === 119 && d.klas((a.s+b.s)/2 + k, (a.o+b.o)/2 + k) === 119)); if (vrij) band(nm, w, yw, [1,len/12,1,(len+dl)/12,0,(len+dl)/12,0,len/12]);
       if (vrij && S && w > 2 && /[abc]/.test(klW(a))){ band('stoep', w + 2, .075, [w*2 + 4,len,w*2 + 4,len + dl,0,len + dl,0,len].map(x => x/4)); if (dl > 8) for (const z of [-1, 1]) for (let t = 2 + r()*4; t < dl - 3; t += 6.3) if (r() < .3 && A.length < 60*f){ const f1 = t/dl; A.push([a.x + (b.x-a.x)*f1 + rand[i][0]*(w - .4)*z, a.z + (b.z-a.z)*f1 + rand[i][1]*(w - .4)*z, Math.atan2(b.x-a.x, b.z-a.z) + (z > 0 ? 0 : Math.PI), r()]); } } len += dl; for (let t = 0; t <= dl; t += 5) stempel(a.s + (b.s-a.s)*t/dl, a.o + (b.o-a.o)*t/dl, Math.max(6, w + 3)); }
     // auto's: elk stuk van 200 m heeft op dezelfde plek dezelfde auto, zodat het verkeer over de naden doorrijdt
     const heel = Math.min(p[0][0], p[n-1][0]) <= s0 && Math.max(p[0][0], p[n-1][0]) >= s1, bin = W3.filter(q => q.s >= s0 - 14 && q.s <= s1 + 14); if (bin.length < 2) return; const op = bin[bin.length-1].s > bin[0].s, cum = [0]; for (let i = 1; i < bin.length; i++) cum.push(cum[i-1] + Math.max(.01, heel ? Math.abs(bin[i].s - bin[i-1].s) : Math.hypot(bin[i].x - bin[i-1].x, bin[i].z - bin[i-1].z))); if (l.so === 'A' && heel){ const banen = Math.max(2, Math.min(4, Math.round((l.br - 3)/3.5))); for (let b = 0; b < banen; b++) for (let i = 0; i < (LICHT ? 1 : 2); i++){ const vr = b === 0 && i === 0; rijders.push({P:bin, cum, L:200, van:Math.abs(s0 - bin[0].s), op, d0:((b*61 + i*103 + (op ? 0 : 37)) % 200), v:vr ? 23 : 27 + b*3, off:((banen - 1)/2 - b)*3.5, soort:vr ? 1 : 0, nr:b*2 + i, kl:[0xd9dadc,0x2a2d31,0xb4201f,0x8d9399,0x1f3f7a,0xf2f2ee,0x55606b,0x23603c][(b*2 + i + (op ? 3 : 0)) % 8]}); } }
     else if (l.br >= 5 && cum[cum.length-1] > 60 && (!S || r() < .3 && rijders.length < 14)) for (let i = 0; i < (onder ? 5 : 1); i++) rijders.push({P:bin, cum, L:cum[cum.length-1], van:0, op:true, d0:r()*cum[cum.length-1], v:onder ? 25 + r()*4 : S ? 7 + r()*3 : 13 + r()*3, off:S ? -.9 : l.so === 'A' ? i % 2 ? 1.8 : -1.8 : -1.6, soort:onder && i === 4 ? 1 : 0, nr:rijders.length, kl:[0xd9dadc,0x2a2d31,0xb4201f,0x8d9399][Math.floor(r()*4)]}); }
+  // tuibrug van de snelweg bij Zaltbommel: twee torens met kabels (de vorm is nagegaan, de maten zijn geschat)
+  if (TUI.length){ const S = TUI[0][0], lo = Math.min(...TUI.map(t => t[1] - t[2])) - 1.5, hi = Math.max(...TUI.map(t => t[1] + t[2])) + 1.5, m = STR.dekrand, V3 = (s, o, y) => new THREE.Vector3(...pt(s, o, y)); for (const o of [lo, hi]){ g.add(staaf(V3(S, o, 0), V3(S, o, 58), 2.4, m)); for (let k = 1; k < 7; k++) for (const z of [-1, 1]) g.add(staaf(V3(S, o, 56 - k*3.2), V3(S + z*k*19, o, 10), .13, m)); } g.add(staaf(V3(S, lo, 50), V3(S, hi, 50), 2, m), staaf(V3(S, lo, 7), V3(S, hi, 7), 2.2, m)); }
   if (BUUR.length > 4) for (const [p, l] of WAND){ straatwand(p, l); if (nWand % 20 === 19) yield; }
   yield;
   /* hoogspanning: masten op hun echte plek, draden van mast naar mast */
@@ -3394,10 +3453,12 @@ function* bouwEcht(g, s0, s1, ci, d, r, anim, live, dienstWeg, Z){
       else { const t = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 2.1, H, 12), m.toren); t.userData.eigen = true; t.position.y = H/2; q.add(t); } q.traverse(x => { x.castShadow = true; }); g.add(q); } }
   yield;
   /* begroeiing en bijzaken naar het soort land */
-  const L = [], kans = {o:1, a:.30, p:.30, u:.30, b:.07, c:.2, h:.14, n:.28, v:.22, e:.30, g:.022, k:.004, x:.06, s:.05, r:.03}, max = LICHT ? 130 : 330; const boomOp = (s, o, h, soort) => { const p = naast(s, o); if (d.rivier && s > s0 + 12 && s < s1 - 12 || d.klas(s, o) === 45 || bezet.has(cel(s, o)) || inStrook(p.x, p.z, 3) || !vrijBaan(p.x, p.z, Math.max(12.5, h*.6 + 7))) return; L.push({p, h, soort, w:r()}); };
+  const L = [], kans = {o:1, a:.30, p:.30, u:.30, b:.07, c:.2, h:.14, n:.28, v:.22, e:.30, g:.022, k:.004, x:.06, s:.05, r:.03}, max = LICHT ? 130 : 330; const boomOp = (s, o, h, soort) => { const p = naast(s, o); if (d.rivier && s > s0 + 12 && s < s1 - 12 || d.klas(s, o) === 45 || bezet.has(cel(s, o)) || inStrook(p.x, p.z, 3) || !vrijBaan(p.x, p.z, Math.max(12.5, h*.6 + 7))) return; const w = r(); if (!vrij2(p, h*.66 + 4)) return; L.push({p, h, soort, w, s, o}); };
   for (let i = 0; i < 1500 && L.length < max; i++){ const k = r() < .5 ? 1 : -1, o = k*((k > 0 ? 13.5 : 16.5) + Math.pow(r(), 1.7)*(maxO(k) - 20)), s = s0 + r()*CH, a = Math.abs(o); let c = String.fromCharCode(d.klas(s, o)); if (c === 'r' && a > 24 && !(Z && Z.length && Z.binnen(s, o))) c = String.fromCharCode(kg(s, o)); if (r() > (kans[c] || 0)) continue; if (c === 'o') boomOp(s, o, a < 24 ? 5 + r()*7 : 11 + r()*9, r() < .22 ? 2 : r() < .75 ? 0 : 1); else if (c === 'h') boomOp(s, o, 1.4 + r()*4, r() < .7 ? 2 : 0); else if (c === 'n') boomOp(s, o, 2 + r()*7, r() < .6 ? 2 : 0); else if (c === 'u') boomOp(s, o, 2 + r()*3.5, r() < .6 ? 2 : 0); else boomOp(s, o, a < 22 ? 3 + r()*5 : 6 + r()*7, r() < .18 ? 2 : r() < .85 ? 0 : 1); }
   for (const t of L) if (t.soort === 2) t.h = Math.min(t.h, 4.5);
-  for (const k of [1, -1]) for (let i = 0; i < 34*f; i++){ const o = k*(335 + r()*230), s = s0 + r()*CH; if (Math.abs(bocht) < .25){ const p = naast(s, o); if (vrijBaan(p.x, p.z, 20)) L.push({p, h:12 + r()*8, soort:r() < .8 ? 0 : 1, w:r()}); } }   // de horizon
+  for (const k of [1, -1]) for (let i = 0; i < 34*f; i++){ const o = k*(335 + r()*230), s = s0 + r()*CH; if (Math.abs(bocht) < .25){ const p = naast(s, o); if (vrijBaan(p.x, p.z, 20)){ const t = {p, h:12 + r()*8, soort:r() < .8 ? 0 : 1, w:r(), s, o}; if (vrij2(p, 26)) L.push(t); } } }   // de horizon
+  // geen boom midden in het water; voorbij de kaartstrook telt de laatste bekende grond
+  { const nat = (s, o) => { for (let a = Math.min(Math.abs(o), 330); a > 200; a -= 15){ const c = d.klas(s, Math.sign(o)*a); if (c !== 46) return c === 119; } return d.klas(s, o) === 119; }; for (let i = L.length; i--;){ const t = L[i]; if (t.o !== undefined && (d.rivier && t.s > s0 + 12 && t.s < s1 - 12 || [[0,0],[9,0],[-9,0],[0,9],[0,-9]].some(([a, b]) => nat(t.s + a, t.o + b)))) L.splice(i, 1); } }
   zetBomen(g, L);
   yield;
   // volkstuinen: huisjes, heggen en een pad; achter de eerste rijen huizen gewone blokken waar de kaart wonen of werken zegt
@@ -3456,22 +3517,26 @@ function* bouwStukG(ci){
   // ballast, bielzen, rails (dubbelspoor); bij een kopstation houdt het spoor op bij een stootblok
   const sa = Math.max(s0, REIS && REIS.stootBegin !== null ? REIS.stootBegin - 4 : -1e9), sb = Math.min(s1, REIS && REIS.stootEind !== null ? REIS.stootEind + 4 : 1e9), spoor = sb > sa + 1;
   if (spoor){
-  const ballast = eigenMesh(lint(sa, sb, FOTO ? [[-8.2,0],[-6.5,0.62],[-5.9,0.66],[-3.1,0.66],[-2.25,0.6],[-1.4,0.66],[1.4,0.66],[2.0,0.62],[3.7,0]] : [[-7.8,0],[-6.3,0.55],[1.8,0.55],[3.3,0]], 4, 0.3, 0.3), M.grind); ballast.receiveShadow = true; g.add(ballast);
-  for (const t of [0, SPOOR2]) for (const k of [-0.7175, 0.7175]){
-    if (FOTO){ const c = t + k; const z1 = eigenMesh(lint(sa, sb, [[c-0.07,0.735],[c-0.02,0.76],[c-0.016,0.85],[c-0.036,0.862],[c-0.036,0.888]], 4), M.railzijde), z2 = eigenMesh(lint(sa, sb, [[c+0.036,0.888],[c+0.036,0.862],[c+0.016,0.85],[c+0.02,0.76],[c+0.07,0.735]], 4), M.railzijde);
-      z1.receiveShadow = z2.receiveShadow = true; g.add(z1, z2, eigenMesh(lint(sa, sb, [[c-0.036,0.888],[c-0.027,0.9],[c+0.027,0.9],[c+0.036,0.888]], 4), M.rail)); }
-    else g.add(eigenMesh(lint(sa, sb, [[t+k-0.045,0.72],[t+k-0.035,0.9],[t+k+0.035,0.9],[t+k+0.045,0.72]], 4), M.rail));
+  for (const [x, y] of FOTO && REIS ? buitenVak(buitenVak(REIS.enkel, sa, sb), sa, sb) : []){ const m = eigenMesh(lint(x, y, [[-3.7,0],[-2,0.62],[-1.4,0.66],[1.4,0.66],[2.0,0.62],[3.7,0]], 4, 0.3, 0.3), M.grind); m.receiveShadow = true; g.add(m); }
+  for (const [x, y] of FOTO && REIS ? buitenVak(REIS.enkel, sa, sb) : [[sa, sb]]){ const ballast = eigenMesh(lint(x, y, FOTO ? [[-8.2,0],[-6.5,0.62],[-5.9,0.66],[-3.1,0.66],[-2.25,0.6],[-1.4,0.66],[1.4,0.66],[2.0,0.62],[3.7,0]] : [[-7.8,0],[-6.3,0.55],[1.8,0.55],[3.3,0]], 4, 0.3, 0.3), M.grind); ballast.receiveShadow = true; g.add(ballast); }
+  const dub = FOTO && REIS ? buitenVak(REIS.enkel, sa, sb) : [[sa, sb]];
+  for (const [t, xa, xb] of [[0, sa, sb], ...dub.map(q => [SPOOR2, ...q])]) for (const k of [-0.7175, 0.7175]){
+    if (FOTO){ const c = t + k; const z1 = eigenMesh(lint(xa, xb, [[c-0.07,0.735],[c-0.02,0.76],[c-0.016,0.85],[c-0.036,0.862],[c-0.036,0.888]], 4), M.railzijde), z2 = eigenMesh(lint(xa, xb, [[c+0.036,0.888],[c+0.036,0.862],[c+0.016,0.85],[c+0.02,0.76],[c+0.07,0.735]], 4), M.railzijde);
+      z1.receiveShadow = z2.receiveShadow = true; g.add(z1, z2, eigenMesh(lint(xa, xb, [[c-0.036,0.888],[c-0.027,0.9],[c+0.027,0.9],[c+0.036,0.888]], 4), M.rail)); }
+    else g.add(eigenMesh(lint(xa, xb, [[t+k-0.045,0.72],[t+k-0.035,0.9],[t+k+0.035,0.9],[t+k+0.045,0.72]], 4), M.rail));
   }
   { const n = Math.floor((sb - sa)/0.6), im = new THREE.InstancedMesh(G.biels, M.biels, Math.max(1, n*2)), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), e = new THREE.Vector3(1,1,1);
     let k = 0; for (let i=0;i<n;i++){ const s = sa + i*0.6 + 0.3, p = padOp(s); q.setFromAxisAngle(new THREE.Vector3(0,1,0), p.h);
-      for (const t of [0, SPOOR2]){ v.set(p.x - Math.cos(p.h)*t, 0.625, p.z + Math.sin(p.h)*t); m4.compose(v,q,e); im.setMatrixAt(k++, m4); } }
+      for (const t of [0, SPOOR2]){ if (t && enkelOp(s)) continue; v.set(p.x - Math.cos(p.h)*t, 0.625, p.z + Math.sin(p.h)*t); m4.compose(v,q,e); im.setMatrixAt(k++, m4); } }
     im.count = k; im.receiveShadow = true; g.add(im);
     if (FOTO){ const c = new THREE.Color(), rk = rng(ci + 77); for (let i=0;i<k;i++) im.setColorAt(i, c.setScalar(.72 + rk()*.4));
       const kl = new THREE.InstancedMesh(G.doos, M.klem, Math.max(1, k*2)), w = new THREE.Vector3(), sc = new THREE.Vector3(.36,.05,.13); let j = 0;   // railbevestiging
       for (let i=0;i<k;i++){ im.getMatrixAt(i, m4); m4.decompose(v, q, w); for (const x of [-.7175,.7175]){ w.set(x,.115,0).applyQuaternion(q).add(v); kl.setMatrixAt(j++, new THREE.Matrix4().compose(w, q, sc)); } }
       kl.userData.ver = 160; kl.instanceMatrix.needsUpdate = true; g.add(kl);
       const goot = eigenMesh(lint(sa, sb, [[4.1,0],[4.1,0.12],[4.55,0.12],[4.55,0]], 4), M.beton); goot.receiveShadow = true; g.add(goot); } }
-  for (const [S, kant] of [[REIS && REIS.stootBegin, 1], [REIS && REIS.stootEind, -1]]) if (S !== null && S !== undefined && S >= s0 && S < s1) for (const t of [0, SPOOR2]) bouwStootblok(g, S, t, kant);
+  for (const [S, kant] of [[REIS && REIS.stootBegin, 1], [REIS && REIS.stootEind, -1]]) if (S !== null && S !== undefined && S >= s0 && S < s1) for (const t of [0, SPOOR2]) if (!t || !enkelOp(S)) bouwStootblok(g, S, t, kant);
+  // waar het tweede spoor ophoudt buigt het in 90 m naar het eerste toe, met een wissel
+  if (REIS && FOTO) for (const [a, b] of REIS.enkel) for (const [e, z] of [[a, 1], [b, -1]]) if (Math.abs(e) < 9e5 && Math.max(e, e + z*90) > s0 && Math.min(e, e + z*90) < s1){ const O = new Float32Array(65).fill(NaN); for (let j = 0; j < 65; j++){ const t = (s0 - 60 + j*5 - e)*z/90; if (t >= 0 && t <= 1) O[j] = SPOOR2*(1 - t*t*(3 - 2*t)) - .02; } bouwZijsporen(g, ci, [{f:0, O, d0:null, d1:null, nr:1}], live); }
   }
   const zs = leeg ? null : zijSporen(ci), ZS = zs === 'wacht' ? null : zs; if (ZS && ZS.length){ yield; bouwZijsporen(g, ci, ZS, live); yield; }
   const dw0 = DIENST && DIENST.wegen.find(x => x >= s0 && x < s1), er = ec && !wild ? yield* bouwEcht(g, s0, s1, ci, ec, r, anim, live, dw0, ZS) : null, slR = !er || er.polder[1], slL = !er || er.polder[-1];
@@ -3497,15 +3562,15 @@ function* bouwStukG(ci){
   // bovenleiding: portalen elke 60 m
   if (spoor) for (let s = Math.ceil((sa-30)/60)*60 + 30; s < sb; s += 60){
     const port = new THREE.Group(); plaats(port, s, 0);
-    if (FOTO){ if (baanH(s) < -7) continue; portaal(port, s, ci); } else { port.add(doos(0.32,8.4,0.32,M.mast, -3.7,4.2,0), doos(0.32,8.4,0.32,M.mast, 8.3,4.2,0), doos(12.3,0.35,0.3,M.mast, 2.3,8.3,0));
+    if (FOTO){ if (baanH(s) < -7 || kaalOp(s)) continue; portaal(port, s, ci, enkelOp(s)); } else { port.add(doos(0.32,8.4,0.32,M.mast, -3.7,4.2,0), doos(0.32,8.4,0.32,M.mast, 8.3,4.2,0), doos(12.3,0.35,0.3,M.mast, 2.3,8.3,0));
     for (const t of [0, SPOOR2]) port.add(doos(0.05,1.8,0.05,M.mast, -t,7.4,0)); }
     g.add(port);
   }
   if (spoor && FOTO){ const pts = [];
     for (const t of [0, SPOOR2]){ const zak = x => { const f = (((x - 30)%60)+60)%60/60; return RAIL_Y + 6.75 - 3.2*f*(1-f); }, zig = x => t + .2*Math.cos((x-30)*Math.PI/60), yR = RAIL_Y + 5.5;
-      for (let x = sa; x < sb; x += 5){ const e = Math.min(sb, x+5); pts.push(naast(x, zig(x), yR), naast(e, zig(e), yR), naast(x, t, zak(x)), naast(e, t, zak(e))); if (Math.round(x)%10 === 0) pts.push(naast(x, zig(x), yR), naast(x, t, zak(x))); }
-      pts.push(naast(sa, t === 0 ? 3.75 : -8.35, 8.0), naast(sb, t === 0 ? 3.75 : -8.35, 8.0)); }
-    const l = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), M.draad); l.userData.eigen = true; g.add(l); }
+      for (let x = sa; x < sb; x += 5){ if (kaalOp(x) || t && enkelOp(x)) continue; const e = Math.min(sb, x+5); pts.push(naast(x, zig(x), yR), naast(e, zig(e), yR), naast(x, t, zak(x)), naast(e, t, zak(e))); if (Math.round(x)%10 === 0) pts.push(naast(x, zig(x), yR), naast(x, t, zak(x))); }
+      if (!kaalOp((sa+sb)/2) && !(t && enkelOp((sa+sb)/2))) pts.push(naast(sa, t === 0 ? 3.75 : -8.35, 8.0), naast(sb, t === 0 ? 3.75 : -8.35, 8.0)); }
+    if (pts.length){ const l = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), M.draad); l.userData.eigen = true; g.add(l); } }
   if (spoor && !FOTO) for (const t of [0, SPOOR2]) for (const y of [RAIL_Y+5.55, RAIL_Y+7.0]){
     const pts = []; for (let s = sa; s <= sb; s += 10) pts.push(naast(s, t, y));
     const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), M.draad); l.userData.eigen = true; g.add(l);
@@ -3607,11 +3672,11 @@ function bouwDorp(g, s0, s1, r){
   }
 }
 // Bovenleidingportaal zoals langs het echte spoor: twee stalen H-kolommen op betonvoet, dunne ligger, V-ophanging, isolatoren en richtarmen.
-function portaal(p, s, ci){
+function portaal(p, s, ci, een){
   const H = (x) => { for (const dz of [-.13,.13]) p.add(doos(.26,8.7,.025,M.mast,x,4.35,dz)); p.add(doos(.025,8.7,.26,M.mast,x,4.35,0), doos(.62,.55,.62,M.perronrand,x,.2,0)); };
-  H(-3.75); H(8.35);
-  for (const y of [8.35, 8.02]) p.add(doos(12.4,.09,.12,M.mast,2.3,y,0)); for (let x = -3.6; x < 8.2; x += .8) p.add(staaf(new THREE.Vector3(x,8.04,0), new THREE.Vector3(x+.4,8.34,0), .016, M.mast));
-  for (const t of [0, SPOOR2]){ const x = -t, y = RAIL_Y + 6.75;
+  H(-3.75); if (!een) H(8.35);
+  for (const y of [8.35, 8.02]) p.add(doos(een ? 5.2 : 12.4,.09,.12,M.mast,een ? -1.3 : 2.3,y,0)); for (let x = -3.6; x < (een ? 1 : 8.2); x += .8) p.add(staaf(new THREE.Vector3(x,8.04,0), new THREE.Vector3(x+.4,8.34,0), .016, M.mast));
+  for (const t of een ? [0] : [0, SPOOR2]){ const x = -t, y = RAIL_Y + 6.75;
     for (const d of [-.75,.75]) p.add(staaf(new THREE.Vector3(x+d,8.0,0), new THREE.Vector3(x, y+.12, 0), .018, M.mast));
     for (const d of [-.5,.5]) for (let i=0;i<4;i++) p.add(cilinder(.055,.03,M.isolator, x+d*(1-.0) , 7.86-.0-i*.05, 0));
     for (let i=0;i<4;i++) p.add(cilinder(.06,.035,M.isolator,x,y+.02+i*.055,0));
@@ -3621,8 +3686,10 @@ function portaal(p, s, ci){
   p.traverse(o => { if (o.isMesh) o.castShadow = true; });
 }
 // Bomen: vooraf gerenderde foto-echte bomen, van acht kanten; elke boom toont de kant die je zou zien. Zon en schaduw kloppen dus.
+/* Randen met alphaToCoverage: de kleur mag de alfa van het doek niet verlagen. Anders telt de browser de lichte paginakleur erachter bij elke halve rand op en schitteren verre bomen wit. */
+const A2C = LICHT ? {} : {alphaToCoverage:true, blending:THREE.CustomBlending, blendSrc:THREE.OneFactor, blendDst:THREE.ZeroFactor, blendSrcAlpha:THREE.ZeroFactor, blendDstAlpha:THREE.OneFactor};
 const BOOM_G = FOTO && (() => { const g = new THREE.PlaneGeometry(1,1); g.translate(0,.5,0); return g; })();
-const boomMat = FOTO && new THREE.ShaderMaterial({fog:true, side:DS2, alphaToCoverage:!LICHT, uniforms:{...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), t:{value:B.boom}, uL:{value:1.5}, uKl:{value:new THREE.Vector3(1,1,1)}},
+const boomMat = FOTO && new THREE.ShaderMaterial({fog:true, side:DS2, ...A2C, uniforms:{...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), t:{value:B.boom}, uL:{value:1.5}, uKl:{value:new THREE.Vector3(1,1,1)}},
   vertexShader:`#include <common>
     #include <fog_pars_vertex>
     attribute vec4 aB; varying vec2 vU; varying vec3 vK; varying float vM; varying vec3 vT;
@@ -3658,11 +3725,11 @@ function zetBomen(g, lijst, schaduw = true){ lijst = omgVrij(lijst);   // [{p, h
 const FIG = {mens:{rijen:12, b:1, h:2, uL:1.12}, dier:{rijen:4, b:2.75, h:2.75, uL:1.35}, schaap:{rijen:4, b:1.45, h:1.45, uL:1.35}};
 if (FOTO) for (const [n, F] of Object.entries(FIG)){ const t = B[n === 'schaap' ? 'dier' : n];
   const kant = `float hoek = aB.y; float lp = aB.z; vec3 lv = vec3(0.); if (lp > 0.){ float f = fract(tijd*.62/lp + aB.w), m = f < .5 ? f*2. : 2. - f*2.; float r0 = aB.y*.7853982; lv = vec3(sin(r0), 0., cos(r0))*(m - .5)*lp; if (f >= .5) hoek += 4.; } float stap = lp != 0. ? step(.5, fract(tijd*1.05 + aB.w*7.)) : 0.;`;
-  F.mat = new THREE.ShaderMaterial({fog:true, side:DS2, alphaToCoverage:!LICHT, uniforms:{...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), t:{value:t}, uDag:U.dag, uL:{value:F.uL}, tijd:U.tijd},
+  F.mat = new THREE.ShaderMaterial({fog:true, side:DS2, ...A2C, uniforms:{...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), t:{value:t}, uDag:U.dag, uL:{value:F.uL}, tijd:U.tijd},
     vertexShader:`#include <common>
       #include <fog_pars_vertex>
-      attribute vec4 aB; varying vec2 vA; uniform float tijd;
-      void main(){ ${kant} vec3 o = (modelMatrix*instanceMatrix*vec4(0.,0.,0.,1.)).xyz + lv, rel = o - cameraPosition; vec2 d = normalize(-rel.xz + vec2(1e-5)); float b = length(instanceMatrix[0].xyz), h = length(instanceMatrix[1].xyz);
+      attribute vec4 aB; varying vec2 vA; varying vec2 vJ; uniform float tijd;
+      void main(){ vJ = vec2(fract(aB.w*13.7), position.y); ${kant} vec3 o = (modelMatrix*instanceMatrix*vec4(0.,0.,0.,1.)).xyz + lv, rel = o - cameraPosition; vec2 d = normalize(-rel.xz + vec2(1e-5)); float b = length(instanceMatrix[0].xyz), h = length(instanceMatrix[1].xyz);
         float a = atan(d.x, d.y)/6.2831853*8. - hoek + 32.5, k = mod(floor(a), 8.); if (stap > .5) k = mod(8. - k, 8.);
         rel += vec3(d.y, 0., -d.x)*position.x*b; rel.y += position.y*h + (lp != 0. ? abs(sin(tijd*6.6 + aB.w*44.))*.025 : 0.); vec4 mvPosition = vec4(mat3(viewMatrix)*rel, 1.); gl_Position = projectionMatrix*mvPosition;
         vA = vec2((k + clamp(stap > .5 ? .5 - position.x : position.x + .5, .01, .99))/8., (${(F.rijen - 1).toFixed(1)} - aB.x + clamp(position.y, .003, .994))/${F.rijen.toFixed(1)});
@@ -3670,8 +3737,10 @@ if (FOTO) for (const [n, F] of Object.entries(FIG)){ const t = B[n === 'schaap' 
       }`,
     fragmentShader:`#include <common>
       #include <fog_pars_fragment>
-      uniform sampler2D t; uniform float uL, uDag; varying vec2 vA;
+      uniform sampler2D t; uniform float uL, uDag; varying vec2 vA, vJ;
       void main(){ vec4 c = texture2D(t, vA); ${LICHT ? 'if (c.a < .4) discard; c.a = 1.;' : 'c.a = clamp((c.a - .45)/max(fwidth(c.a), .0001) + .5, 0., 1.); if (c.a < .02) discard;'}
+${n === 'mens' ? `{ vec3 k = c.rgb; float s = (k.r - k.b)/max(k.r, .001), huid = step(k.b, k.g)*step(k.g, k.r)*step(.15, s)*step(s, .78);   // jas in een eigen kleur, gezicht en handen niet
+          vec3 j = vJ.x < .34 ? k : vJ.x < .67 ? k.gbr*vec3(.80, .88, .95) : k.brg*vec3(.9, .82, .72); c.rgb = mix(k, j, (1. - huid)*smoothstep(.46, .49, vJ.y)); }` : ''}
         gl_FragColor = vec4(c.rgb*uL*uDag, c.a);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -3692,14 +3761,16 @@ function autoVorm(){ if (AUTO_G) return AUTO_G; const maak = (prof, br, br2) => 
 const autoLak = FOTO && std(0xffffff, {roughness:.25, metalness:.25}), autoGlas = FOTO && std(0x0b0f13, {roughness:.08}), AUTOKL = [0xe8e9ea, 0x1b1d20, 0x8c9196, 0x2f4a78, 0x7c1f22, 0x55595e, 0xb9bcc0, 0x3b4b3f];
 function zetAutos(g, A){ if (!A.length) return; const V = autoVorm(), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), as = new THREE.Vector3(0,1,0), een = new THREE.Vector3(1,1,1), c = new THREE.Color();
   for (const [n, mat] of [['lak',autoLak],['dak',autoLak],['glas',autoGlas],['wielen',M.rubber],['w2',M.rubber]]){ const im = new THREE.InstancedMesh(V[n].clone(), mat, A.length); im.userData.eigen = true; A.forEach(([x, z, h, w], i) => { im.setMatrixAt(i, m4.compose(new THREE.Vector3(x, .03, z), q.setFromAxisAngle(as, h), een)); if (mat === autoLak) im.setColorAt(i, c.set(AUTOKL[Math.floor(w*8)])); }); im.castShadow = n !== 'wielen'; im.receiveShadow = true; g.add(im); } }
+// niemand staat door een ander heen of midden op de looplijn van iemand die heen en weer loopt
+function losVanElkaar(L){ const K = []; for (const t of [...L.filter(t => t.loop), ...L.filter(t => !t.loop)]){ const x = t.p.x, z = t.p.z; if (!K.some(k => { const l = (k.loop || 0)/2, a = Math.sin(k.yaw), b = Math.cos(k.yaw), dx = x - k.p.x, dz = z - k.p.z, u = l ? clamp(dx*a + dz*b, -l, l) : 0; return Math.hypot(dx - a*u, dz - b*u) < .62; })) K.push(t); } return K; }
 function zetFiguren(g, soort, lijst, schaduw = true){   // [{p, rij, yaw, loop, w, s}]
-  if (!lijst.length) return; const F = FIG[soort], n = lijst.length, geo = BOOM_G.clone(), a = new Float32Array(n*4), im = new THREE.InstancedMesh(geo, F.mat, n), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
+  if (!lijst.length) return; if (soort === 'mens') lijst = losVanElkaar(lijst); const F = FIG[soort], n = lijst.length, geo = BOOM_G.clone(), a = new Float32Array(n*4), im = new THREE.InstancedMesh(geo, F.mat, n), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
   lijst.forEach((t, i) => { im.setMatrixAt(i, m4.compose(t.p, q, sc.set(F.b*(t.s||1), F.h*(t.s||1), 1))); a.set([t.rij, t.yaw/.7853982, t.loop||0, t.w], i*4); });
   geo.setAttribute('aB', new THREE.InstancedBufferAttribute(a, 4)); im.userData.eigen = true; im.computeBoundingSphere(); im.boundingSphere.radius += 20; g.add(im);
   if (schaduw){ const sh = new THREE.InstancedMesh(geo, F.schaduw, n); sh.instanceMatrix = im.instanceMatrix; sh.boundingSphere = im.boundingSphere; sh.renderOrder = 1; sh.userData.ver = 160; g.add(sh); }
 }
 // Gras, hoog gras en riet langs het spoor en de sloten
-const sprietMat = FOTO && new THREE.ShaderMaterial({fog:true, side:DS2, alphaToCoverage:!LICHT, uniforms:{...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), t:{value:B.spriet}, tijd:U.tijd, ver:U.ver, uL:{value:1.7}, uKl:{value:new THREE.Vector3(1,1,1)}},
+const sprietMat = FOTO && new THREE.ShaderMaterial({fog:true, side:DS2, ...A2C, uniforms:{...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), t:{value:B.spriet}, tijd:U.tijd, ver:U.ver, uL:{value:1.7}, uKl:{value:new THREE.Vector3(1,1,1)}},
   vertexShader:`#include <common>
     #include <fog_pars_vertex>
     attribute vec4 aB; varying vec2 vA; varying vec3 vT; uniform float tijd, ver;
@@ -4004,8 +4075,8 @@ function asdMat(){ if (ASDM_) return ASDM_;
   return ASDM_ = {steen:mat(steen), gevel:mat(gevel), toren:mat(toren), midden:mat(midden), klok, wind, wapen, zand:std(0xd2c196, {roughness:.9}), zandSteen:std(0xc4b283, {roughness:.9}), lei:std(0x3b434d, {roughness:.65, side:DS2}), goud:std(0xd9a93a, {roughness:.4, metalness:.6}), rood:std(0xc22a24, {roughness:.6}), wit:std(0xe4e6e4, {roughness:.6}), blauw:std(0x1c4f9c, {roughness:.6}),
     kap:std(0x5a6066, {roughness:.75, side:DS2, emissive:0x5a6066, emissiveIntensity:.1}), raam:std(0xffffff, {map:glas, roughness:.2, metalness:.2, side:DS2, transparent:true, depthWrite:false}), letters:std(0xffffff, {map:letters, roughness:.6, side:DS2, transparent:true, depthWrite:false, emissive:0xd8401f, emissiveIntensity:.15})}; }
 function bouwStationFoto(g, S, k){
-  const naam = REIS.stops[k].naam, soort = kapSoort(naam), groot = soort !== 'modern', r = rng(S + 5 + [...naam].reduce((t, c) => t*31 % 9973 + c.charCodeAt(0), 7)), a = perronVan(S, k), b = perronTot(S, k), L = (pr, mat, st = 5, u, v, x0 = a, x1 = b) => { const m = eigenMesh(lint(x0, x1, pr, st, u, v), mat); m.receiveShadow = true; g.add(m); return m; };
-  const zet = (s, off, y = 0, rot = 0) => { const q = new THREE.Group(); plaats(q, s, off, y, rot); g.add(q); return q; }, H = 1.62;
+  const naam = REIS.stops[k].naam, soort = kapSoort(naam), groot = soort !== 'modern', r = rng(S + 5 + [...naam].reduce((t, c) => t*31 % 9973 + c.charCodeAt(0), 7)), a = perronVan(S, k), b = perronTot(S, k), een = enkelOp(S - 60), L = (pr, mat, st = 5, u, v, x0 = a, x1 = b) => { const m = eigenMesh(lint(x0, x1, pr, st, u, v), mat); m.receiveShadow = true; if (!een || pr.some(q => q[0] > -5)) g.add(m); return m; };   // een station met maar een spoor heeft alleen het perron rechts
+  const zet = (s, off, y = 0, rot = 0) => { const q = new THREE.Group(); plaats(q, s, off, y, rot); if (!een || off > -5) g.add(q); return q; }, H = 1.62;
   // perronlichaam: betonnen wand, dekrand, bestrating, blokmarkering en geleidelijn
   L([[1.86,0],[1.86,1.42]], M.beton); L([[9.5,H],[9.6,0]], M.beton); L([[1.86,1.42],[1.76,1.44],[1.76,H],[2.12,H+.004]], M.perronrand); L([[2.12,H],[9.5,H]], M.perron);
   L([[-6.36,1.42],[-6.36,0]], M.beton); L([[-17.5,0],[-17.5,H]], M.beton); L([[-6.62,H+.004],[-6.26,H],[-6.26,1.44],[-6.36,1.42]], M.perronrand); L([[-17.5,H],[-6.62,H]], M.perron);
@@ -4094,9 +4165,9 @@ function bouwStationFoto(g, S, k){
   for (let s = a + 8; s < b; s += 22) if (soort === 'modern' ? (s < S - 88 || s > S - 10) : (s > kapB + 2 && !/boog|hal|golf|cuypers|vlak/.test(soort))) for (const [off, k] of [[8.9,1],[-11.6,-1]]){ const q = zet(s, off, H); q.add(cilinder(.055,4.6,M.mast,0,2.3,0), doos(1.5,.07,.22,M.mast,k*.6,4.6,0), doos(1.1,.02,.16,M.balkL,k*.7,4.56,0)); }
   if (!diepte) for (const s of [S - 6, S + 18]) for (const off of [7.7]){ const q = zet(s, off, H); q.add(doos(1.1,.55,2.6,M.beton,0,.27,0)); zetBomen(g, [0,.8,-.8].map(z => ({p:naast(s + z, off, H + .45), h:1.1, soort:2, w:r(), b:.5})), false); }
   // reizigers: groepjes, alleen, op de telefoon, en een paar die lopen
-  const n = Math.round((groot ? 78 : 44)*(LICHT ? .5 : 1)*Math.min(1.8, (b - a)/160)), F = [], hk = s => padOp(s).h; for (let i = 0; i < n;){ const rechts = r() < .55, off0 = rechts ? 3.6 + r()*3.6 : -7.6 - Math.pow(r(),1.3)*8.4, off = off0 < -12 && off0 > -13.9 ? off0 - 2 + (off0 < -13 ? 0 : 3.2) : off0, sx = a + 7 + r()*(b - a - 14), s = groot && off < -11 && Math.abs(sx - S + 60) < 5.5 ? sx + 12 : sx, m = r() < .4 ? 2 + Math.floor(r()*2) : 1, y0 = hk(s) + (rechts ? 1 : -1)*Math.PI/2;
+  const n = Math.round((groot ? 78 : een ? 24 : 44)*(LICHT ? .5 : 1)*Math.min(1.8, (b - a)/160)), F = [], hk = s => padOp(s).h; for (let i = 0; i < n;){ const rechts = r() < .55 || een, off0 = rechts ? 3.6 + r()*3.6 : -7.6 - Math.pow(r(),1.3)*8.4, off = off0 < -12 && off0 > -13.9 ? off0 - 2 + (off0 < -13 ? 0 : 3.2) : off0, sx = a + 7 + r()*(b - a - 14), s = groot && off < -11 && Math.abs(sx - S + 60) < 5.5 ? sx + 12 : sx, m = r() < .4 ? 2 + Math.floor(r()*2) : 1, y0 = hk(s) + (rechts ? 1 : -1)*Math.PI/2;
     if (m === 1 && r() < .32){ F.push({p:naast(s, rechts ? 5.2 + r()*1.5 : -8.8 - r()*2.4, H), rij:[4,7,10][Math.floor(r()*3)], yaw:hk(s) + (r() < .5 ? 0 : Math.PI), loop:14 + r()*22, w:r(), s:.96 + r()*.07}); i++; continue; }
-    const h0 = r()*6.28; for (let j = 0; j < m; j++, i++){ const h = h0 + j*2.1; F.push({p:naast(s + (m > 1 ? Math.cos(h)*.55 : 0), off + (m > 1 ? Math.sin(h)*.55 : 0), H), rij:[0,1,2,3,5,6,8,9,11,1,2,3,6][Math.floor(r()*13)], yaw:m > 1 ? hk(s) + h*-1 + Math.PI/2 + Math.PI + r()*.6 : y0 + (r()-.5)*1.7, w:r(), s:.95 + r()*.09}); } }
+    const h0 = r()*6.28; for (let j = 0; j < m; j++, i++){ const h = h0 + j*2.1; F.push({p:naast(s + (m > 1 ? Math.cos(h)*.55 : 0), off + (m > 1 ? Math.sin(h)*.55 : 0), H), rij:[0,1,2,3,0,6,8,9,11,1,2,3,6][Math.floor(r()*13)], yaw:m > 1 ? hk(s) + h*-1 + Math.PI/2 + Math.PI + r()*.6 : y0 + (r()-.5)*1.7, w:r(), s:.95 + r()*.09}); } }
   zetFiguren(g, 'mens', F, !/boog|hal|golf|cuypers|vlak/.test(soort));
   if (!BAG_WERKT){ const gb = new THREE.Group(); plaats(gb, S-60, 24); const romp = doos(12,8,34,M.boerderij,0,4,0); romp.castShadow = true; gb.add(romp); const d = prisma(12.8,5,35,M.pannen2); d.position.y = 8; gb.add(d); g.add(gb); }
 }
@@ -4182,7 +4253,7 @@ const EXTRA = new Map();
 // Stations met een eenvoudige kap die in het echt toch vier sporen hebben: Mariahoeve heeft sinds 1994 een eilandperron met twee sporen erachter.
 const EXTRA_VAST = {ASD:{re:true, li:true}, RTD:{re:true, li:true}, UT:{re:true, li:true}, ASB:{re:true, li:true}, LEDN:{re:true, li:true}, HT:{re:true, li:true}, AH:{re:true, li:true}, ASN:{re:false, li:false}, GVM:{re:false, li:true}};
 function extraKanten(k){
-  const st = REIS.stops[k], sl = st.code + '|' + k + '|' + REIS.van.code + REIS.naar.code; if (EXTRA.has(sl)) return EXTRA.get(sl); let uit = {re:false, li:false};
+  const st = REIS.stops[k], sl = st.code + '|' + k + '|' + REIS.van.code + REIS.naar.code; if (EXTRA.has(sl)) return EXTRA.get(sl); let uit = {re:false, li:false}; if (enkelOp(REIS.S[k] - 60)){ EXTRA.set(sl, uit); return uit; }
   if (FOTO && EXTRA_VAST[st.code]){ uit = EXTRA_VAST[st.code]; EXTRA.set(sl, uit); return uit; }
   if (FOTO && /^(GV|GN|ZL|MT|TB)$/.test(st.code)){ const z = stationAs(k).zij; uit = {re:z < 0, li:z > 0}; EXTRA.set(sl, uit); return uit; }   // Den Haag HS: het gebouw staat aan de stadskant, de andere sporen liggen aan de andere kant
   if (FOTO && st.code === 'HLM'){ const f = stationFrame(k), zl = maakSpoorToets(f)(f.E, f.N - 100).links; uit = zl ? {re:true, li:false} : {re:false, li:true}; EXTRA.set(sl, uit); return uit; }   // Haarlem: het stationsgebouw staat aan de zuidkant, de extra sporen en het derde perron liggen aan de noordkant
@@ -4221,7 +4292,7 @@ function bouwExtraSporen(g, S, k){
     const wit = /wit|golf|hal/.test(soort), st = wit ? M.staalW : M.staalD, onderHal = /dubbel|vlak/.test(soort); if (!onderHal){ const dk = L([[p0+.3,5.75],[om,5.35],[p1-.3,5.75]].reverse().map(([o,y]) => [o,y+.22]), st, .25, .25, S - 118, S - 4); dk.castShadow = true; L([[p0+.3,5.75],[om,5.35],[p1-.3,5.75]], wit ? M.staalW : M.hout, .5, .5, S - 118, S - 4);
     for (let s = S - 112; s < S - 6; s += 14){ zet(s, om).add(doos(.26,3.8,.34,st,0,H+1.9,0), doos(p1-p0-1,.16,.2,st,0,5.42,0)); } } L([[om+1.05,5.42],[om+.9,5.42]].reverse(), M.balkL, .25, .25, S - 114, S - 8);
     const nb = naambord(naam); for (let s = S - 118; s <= S + 8; s += 42){ const o = zet(s, om + 1.6*kant, H, Math.PI/2); for (const x of [-1.2,1.2]) o.add(doos(.09,2.75,.09,M.mast,x,1.37,0)); o.add(doos(3.56,.66,.07,M.bordB,0,2.5,0)); for (const z of [1,-1]){ const v = vlak(3.5,.6,nb); v.position.set(0,2.5,z*.055); if (z < 0) v.rotation.y = Math.PI; o.add(v); } }
-    const F = [], hk = s => padOp(s).h; for (let i = 0; i < (LICHT ? 9 : 26); i++){ const s = S - 126 + r()*140; F.push({p:naast(s, p0 + 1.2 + r()*(p1 - p0 - 2.4), H), rij:[0,1,2,3,5,6,8,9,11][Math.floor(r()*9)], yaw:hk(s) + (r() < .5 ? 1 : -1)*Math.PI/2 + (r()-.5), w:r(), s:.95 + r()*.09}); } zetFiguren(g, 'mens', F, !/boog|hal|golf|cuypers|vlak/.test(soort));
+    const F = [], hk = s => padOp(s).h; for (let i = 0; i < (LICHT ? 9 : 26); i++){ const s = S - 126 + r()*140; F.push({p:naast(s, p0 + 1.2 + r()*(p1 - p0 - 2.4), H), rij:[0,1,2,3,0,6,8,9,11][Math.floor(r()*9)], yaw:hk(s) + (r() < .5 ? 1 : -1)*Math.PI/2 + (r()-.5), w:r(), s:.95 + r()*.09}); } zetFiguren(g, 'mens', F, !/boog|hal|golf|cuypers|vlak/.test(soort));
     // brede portalen over de extra sporen
     for (let s = Math.ceil((a - 60)/60)*60 + 30; s < b + 70; s += 60) if (s > lo && s < hi){ const x0 = kant > 0 ? 9.75 : -26.0, x1 = kant > 0 ? 18.0 : -17.75, o = zet(s, 0), y = 8.2; for (const x of [kant > 0 ? x1 : x0]) o.add(doos(.24,y,.24,M.mast,-x,y/2,0)); for (const h of [y, y - .32]) o.add(doos(x1 - x0,.09,.12,M.mast,-(x0+x1)/2,h,0)); for (const c of banen) o.add(doos(.05,.95,.05,M.mast,-c,y - .75,0)); }
   }
@@ -4288,7 +4359,7 @@ function maakGezichtTex(cb){
 function zetMachinist(){
   const deel = trein.delen[0], model = deel.auto.children[0], cp = CAB[trein.type];
   if (deel.machinist){ model.remove(deel.machinist); deel.cabDelen = deel.cabDelen.filter(m => m !== deel.machinist); }
-  const RUITHOOGTE = {sng:2.25, virm:2.62, e320:2.95};   // midden van de voorruit, daar zit het gezicht
+  const RUITHOOGTE = {sng:2.25, dsl:2.25, virm:2.62, e320:2.95};   // midden van de voorruit, daar zit het gezicht
   const g = new THREE.Group(), y = RUITHOOGTE[trein.type] || cp.y - 0.08, z = deel.zKop + cp.z + 0.12;
   const uniform = mensMat(0x1b2a4a), huid = mensMat(0xe8b996);
   const romp = new THREE.Mesh(G.bol, uniform); romp.scale.set(0.26, 0.34, 0.17); romp.position.set(0, y - 0.42, z - 0.05); g.add(romp);
@@ -4310,7 +4381,7 @@ function zetMachinist(){
 function laadMachinist(){ maakGezichtTex(t => { if (machinistTex) machinistTex.dispose(); machinistTex = t; zetMachinist(); toonFotoVoorbeeld(); }); }
 function toonFotoVoorbeeld(){ const url = leesFoto(); $('mfVoorbeeld').style.backgroundImage = url ? `url(${url})` : ''; $('mfWeg').hidden = !url; }
 laadMachinist();
-const TREINNUMMER = {icm:4011, virm:9471, sng:2308, e320:4019};
+const TREINNUMMER = {dsl:362, icm:4011, virm:9471, sng:2308, e320:4019};
 function zetTreinType(type){
   if (trein.type === type) return;
   ruimAlles(cabine.groep, true); ruimTreinstel(trein); while (cabine.groep.children.length) cabine.groep.remove(cabine.groep.children[0]);
@@ -4409,6 +4480,7 @@ function vogel(){ const t = gNu(), hoog = 2600 + Math.random()*1900, n = R(2,6),
 function motorToon(type, k){ const fe = k*1.12 + 2;
   if (type === 'virm') return [k < 13 ? 330 : k < 27 ? fe*15 : k < 44 ? fe*9 : k < 70 ? fe*5 : k < 112 ? fe*3 : fe*2, 0, 1];   // omvormer die steeds een stap terugschakelt
   if (type === 'sng') return [k < 7 ? 620 : k < 15 ? 700 : 560 + k*5.2, 1.5, .8];
+  if (type === 'dsl') return [58 + Math.min(k, 40)*.9 + k*.25, 1.5, 1.2];   // dieselmotor: laag gebrom dat ook stilstaand doorgaat
   if (type === 'e320') return [k < 10 ? 480 : 340 + k*2.4, 1.005, .75];
   return [92 + k*2.6, 2.01, 1.1]; }   // Koploper: brommende gelijkstroommotor
 function geluidUpdate(){
@@ -4675,7 +4747,7 @@ function atbEcht(m, dt){
   else { m.hardT = 0; if (m.remOpdr){ if (remt){ m.tikT = (m.tikT || 0) + dt; if (m.tikT > .55){ m.tikT = 0; atbBel(.12); } } else m.remOpdr = false; } }   // langzaam genoeg: de bel tikt, de rem mag los
   $('mach').classList.toggle('hard', hard);
 }
-const REMKRACHT = {icm:1.3, virm:1.3, sng:1.4, e320:1.9};
+const REMKRACHT = {dsl:1.35, icm:1.3, virm:1.3, sng:1.4, e320:1.9};
 const RANGEN = [[0,'Leerling-machinist'],[15,'Hulpmachinist'],[40,'Machinist'],[80,'Eerste machinist'],[140,'Hoofdmachinist'],[220,'Meestermachinist']];
 const rangVan = n => RANGEN.filter(([x]) => n >= x).pop();
 function maakDienst(){
@@ -4952,7 +5024,7 @@ function vulStart(){
   if (document.activeElement !== $('iVan')) $('iVan').value = REIS.van.naam;
   if (document.activeElement !== $('iNaar')) $('iNaar').value = REIS.naar.naam;
   $('kIC').setAttribute('aria-pressed', REIS.soort === 'ic'); $('kSpr').setAttribute('aria-pressed', REIS.soort === 'spr'); $('kES').setAttribute('aria-pressed', REIS.soort === 'es');
-  $('materieel').hidden = REIS.soort !== 'ic'; $('kICM').setAttribute('aria-pressed', REIS.trein === 'icm'); $('kVIRM').setAttribute('aria-pressed', REIS.trein === 'virm');
+  $('materieel').hidden = REIS.soort !== 'ic' || REIS.trein === 'dsl'; $('kICM').setAttribute('aria-pressed', REIS.trein === 'icm'); $('kVIRM').setAttribute('aria-pressed', REIS.trein === 'virm');
   const T = reisTijden(), hm = m => `${String(Math.floor(m/60)%24).padStart(2,'0')}:${String(Math.round(m)%60).padStart(2,'0')}`, duur = T[T.length-1] - T[0];
   $('pVertrek').textContent = `Vertrek vandaag om ${hm(T[0])}`;
   $('rTijden').textContent = `${hm(T[0])} → ${hm(T[T.length-1])}`; $('rDuur').textContent = `${Math.floor(duur/60)}:${String(duur%60).padStart(2,'0')}`;
@@ -5046,14 +5118,21 @@ function perronBlokjes(voor, zk){ const {x0, y0, z0, nx, ny, nz, m} = PV, V = PV
 // hoe ver komt een straal: afstand tot het eerste blokje, of ver
 function plekStraal(x, y, z, dx, dy, dz, ver){ const {x0, y0, z0, nx, ny, nz, m, v} = PV; for (let t = .35; t < ver; t += .24){ const i = Math.floor((x + dx*t - x0)/m), j = Math.floor((y + dy*t - y0)/m), k = Math.floor((z + dz*t - z0)/m); if (i < 0 || j < 0 || k < 0 || i >= nx || j >= ny || k >= nz) continue; if (v[(k*ny + j)*nx + i]) return t; } return ver; }
 // cijfer voor een plek: iets vlak voor de lens in het midden weegt zwaar, een vertrekbord dat schuilgaat ook, een kap boven in beeld een beetje
-function plekCijfer(x, z, sm, S, uit){ const kx = -2.1 - x, ky = -1.2, kz = -(sm ? 16 : 24) - z, l = Math.hypot(kx, ky, kz), fx = kx/l, fy = ky/l, fz = kz/l, rl = Math.hypot(fx, fz), rx = -fz/rl, rz = fx/rl, ux = -rz*fy, uy = rz*fx - rx*fz, uz = rx*fy, h = Math.tan(Math.PI/6), b = h*camera.aspect; let mid = 0, rand = 0, nm = 0, nr = 0;
-  for (let i = -6; i <= 6; i++) for (let j = -4; j <= 4; j++){ const a = i/6*b*.96, e = j/4*h*.96, dx = fx + rx*a + ux*e, dy = fy + uy*e, dz = fz + rz*a + uz*e, q = Math.hypot(dx, dy, dz), t = plekStraal(x, 3.5, z, dx/q, dy/q, dz/q, 9); if (Math.abs(i) < 4 && Math.abs(j) < 3){ nm++; if (t < 9) mid += t < 4.5 ? 1 : .5; } else { nr++; if (t < 5) rand++; } }
-  let bord = 0; for (const [ds, w] of [[-12, .7],[-48, .3]]) for (const o of [4.2, 5.4, 6.6]){ const dx = -o - x, dy = 4.77 - 3.5, dz = S + ds - z, q = Math.hypot(dx, dy, dz); if (q < 3) continue; const cx = (dx*rx + dz*rz)/(dx*fx + dy*fy + dz*fz)/b; if (Math.abs(cx) < .97 && plekStraal(x, 3.5, z, dx/q, dy/q, dz/q, q - .7) >= q - .75) bord += w/3; }
-  if (uit) Object.assign(uit, {midden:+(mid/nm).toFixed(2), rand:+(rand/nr).toFixed(2), bord:+bord.toFixed(2)}); return mid/nm*6 + rand/nr*1.5 + (1 - bord)*2; }
-function perronPlek(voor, zk, sm){ const S = REIS.S.find(q => Math.abs(q - spel.s) < 60), om = REIS.S.map((S, k) => { const q = Math.abs(S - spel.s) < 400 && GEBOUWEN.get(k); return q ? k + (q.om ? 'o' : '') + (q.groep ? q.af ? 'a' : 'g' : '') : ''; }).join(''), hier = stukken.get(Math.floor(spel.s/CH)), sl = Math.round(spel.s) + '|' + om + '|' + sm + '|' + !!hier + !!stukken.get(Math.floor(spel.s/CH) - 1); if (plekNu && plekNu.sl === sl) return plekNu.p;
+function plekCijfer(x, z, sm, S, uit, doel = -2.1, y = 3.5){ const kx = doel - x, ky = 2.3 - y, kz = -(sm ? 16 : 24) - z, l = Math.hypot(kx, ky, kz), fx = kx/l, fy = ky/l, fz = kz/l, rl = Math.hypot(fx, fz), rx = -fz/rl, rz = fx/rl, ux = -rz*fy, uy = rz*fx - rx*fz, uz = rx*fy, h = Math.tan(Math.PI/6), b = h*camera.aspect; let mid = 0, rand = 0, nm = 0, nr = 0, hart = 0;
+  const straal = (i, j, ver) => { const a = i/6*b*.96, e = j/4*h*.96, dx = fx + rx*a + ux*e, dy = fy + uy*e, dz = fz + rz*a + uz*e, q = Math.hypot(dx, dy, dz), t = plekStraal(x, y, z, dx/q, dy/q, dz/q, ver); return [t, y + dy/q*t > 3.7 ? .1 : 1]; };   // een kap boven het hoofd telt nauwelijks mee
+  for (let i = -6; i <= 6; i++) for (let j = -4; j <= 4; j++){ const [t, kap] = straal(i, j, 9); if (Math.abs(i) < 4 && Math.abs(j) < 3){ nm++; if (t < 9) mid += (t < 4.5 ? 1 : .5)*kap; } else { nr++; if (t < 5) rand += kap; } }
+  for (let i = -2.4; i < 2.5; i += .24){ let n = 0; for (const j of [-.4, -.1, .2]){ const [t, kap] = straal(i, j, 17); if (t < 17) n += kap; } if (n > 1.5) hart += Math.abs(i) < 1.5 ? 1 : .4; }   // een zuil midden in beeld telt zwaar, ook als hij smal is
+  let bord = 0; for (const [ds, w] of [[-12, .7],[-48, .3]]) for (const o of [4.2, 5.4, 6.6]){ const dx = -o - x, dy = 4.77 - y, dz = S + ds - z, q = Math.hypot(dx, dy, dz); if (q < 3) continue; const cx = (dx*rx + dz*rz)/(dx*fx + dy*fy + dz*fz)/b; if (Math.abs(cx) < .97 && plekStraal(x, y, z, dx/q, dy/q, dz/q, q - .7) >= q - .75) bord += w/3; }
+  if (uit) Object.assign(uit, {midden:+(mid/nm).toFixed(2), hart:+hart.toFixed(1), rand:+(rand/nr).toFixed(2), bord:+bord.toFixed(2)}); return mid/nm*6 + Math.min(hart, 6)*.35 + rand/nr*1.5 + (1 - bord)*2; }
+function perronPlek(voor, zk, sm){ const S = REIS.S.find(q => Math.abs(q - spel.s) < 60), om = REIS.S.map((S, k) => { const q = Math.abs(S - spel.s) < 400 && GEBOUWEN.get(k); return q ? k + (q.om ? 'o' : '') + (q.groep ? q.af ? 'a' : 'g' : '') : ''; }).join(''), hier = stukken.get(Math.floor(spel.s/CH)), sl = REIS.van.code + REIS.naar.code + Math.round(spel.s) + '|' + om + '|' + sm + '|' + !!hier + !!stukken.get(Math.floor(spel.s/CH) - 1); if (plekNu && plekNu.sl === sl) return plekNu.p;
   perronBlokjes(voor, zk); let best = null, min = 1e9; const dS = S === undefined ? 0 : S - spel.s;
-  for (const x of [-5.6, -5, -4.4, -3.8, -3.2, -2.7, -6.2, -6.8, -7.4]) for (const z of [3, 1.5, 0, 4.5, 6, 7.5, 9, -1.5, -3]){ if (plekStraal(x, 3.5, z - .6, 0, 0, 1, 1.2) < 1.2 || plekStraal(x - .6, 3.5, z, 1, 0, 0, 1.2) < 1.2) continue; const n = plekCijfer(x, z + (sm ? 3 : 0), sm, dS) + Math.abs(x + 5.4)*.04 + Math.abs(z - 3)*.025; if (n < min - .01){ min = n; best = [x, z + (sm ? 3 : 0)]; } }
-  best = best || [-3.6, 7]; const uit = {}; plekCijfer(best[0], best[1], sm, dS, uit); plekNu = {sl, p:best, n:+min.toFixed(2), ...uit}; return best; }
+  const uit = {}, kS = REIS.S.findIndex(q => Math.abs(q - spel.s) < 60);
+  // Haarlem, perron onder de luifel: de voeten van de grote kap staan in een rij langs de rand. Kijk daar op ooghoogte langs het perron, dan staan ze opzij in beeld.
+  if (kS >= 0 && REIS.stops[kS].code === 'HLM' && extraKanten(kS).li) best = [-5.4, sm ? 6 : 4.2, sm ? -5.4 : -7.6, 2.7];
+  else for (const x of [-5.6, -5, -4.4, -3.8, -3.2, -2.7, -6.2, -6.8, -7.4]) for (const z of [3, 1.5, 0, 4.5, 6, 7.5, 9, -1.5, -3]){ if (plekStraal(x, 3.5, z - .6, 0, 0, 1, 1.2) < 1.2 || plekStraal(x - .6, 3.5, z, 1, 0, 0, 1.2) < 1.2) continue; const n = plekCijfer(x, z + (sm ? 3 : 0), sm, dS) + Math.abs(x + 5.4)*.04 + Math.abs(z - 3)*.025; if (n < min - .01){ min = n; best = [x, z + (sm ? 3 : 0), -2.1, 3.5]; } }
+  best = best || [-3.6, 7, -2.1, 3.5]; plekCijfer(best[0], best[1], sm, dS, uit, best[2], best[3]); plekNu = {sl, p:best, n:+min.toFixed(2), ...uit}; return best; }
+// Achter de trein langs een perron: de kap van het perron ernaast hangt precies op ooghoogte. Daar schuift de camera naar het spoor ernaast (0 = gewone plek, 1 = helemaal opzij).
+const bijKap = s => { let b = 0; REIS.S.forEach((S, k) => { b = Math.max(b, Math.min(clamp((s - perronVan(S, k) + 45)/30, 0, 1), clamp((perronTot(S, k) + 45 - s)/30, 0, 1))); }); return b*b*(3 - 2*b); };
 function camUpdate(dt){
   const voor = trein.delen[0].auto, mid = trein.delen[1].auto, zk = trein.delen[0].zKop;
   const binnen = spel.modus !== 'titel' && spel.beeld === 'cabine' && !spel.wisselCam;
@@ -5061,6 +5140,7 @@ function camUpdate(dt){
   let fov = 60;
   // rondkijken met muis of vinger zolang de trein stilstaat
   if (KIJK.aan && spel.v > 0.5) KIJK.aan = false;
+  const nauw = REIS && REIS.stops.some((x, k) => x.code === 'HT' && spel.s > perronVan(REIS.S[k], k) - 20 && spel.s < REIS.S[k] + 70);   // 's-Hertogenbosch: dikke zuilen langs het perron en een brede passerelle over de trein
   if (KIJK.aan && !spel.vasteCam){
     const cp = CAB[trein.type], cy = Math.cos(KIJK.pitch), sy = Math.sin(KIJK.pitch);
     if (binnen){ camera.position.copy(voor.localToWorld(tmp.set(0, cp.y, zk + cp.z)));
@@ -5077,18 +5157,18 @@ function camUpdate(dt){
     const a = spel.t*0.08; camDoel.copy(voor.localToWorld(tmp.set(Math.sin(a)*7.5, 3.8 + Math.sin(a*0.7)*.5, zk + 13 + Math.cos(a*.6)*4)));
     kijkDoel.copy(voor.localToWorld(tmp.set(0, 2.4, zk - 4)));
   } else if (spel.wisselCam){   // op het perron: kijken hoe de reizigers uit- en instappen
-    const sm = camera.aspect < 1, [cx, cz] = perronPlek(voor, zk, sm);
-    camDoel.copy(voor.localToWorld(tmp.set(cx, 3.5, zk + cz))); kijkDoel.copy(voor.localToWorld(tmp.set(-2.1, 2.3, zk - (sm ? 16 : 24))));
+    const sm = camera.aspect < 1, [cx, cz, kx, cy] = perronPlek(voor, zk, sm);
+    camDoel.copy(voor.localToWorld(tmp.set(cx, cy, zk + cz))); kijkDoel.copy(voor.localToWorld(tmp.set(kx, 2.3, zk - (sm ? 16 : 24))));
   } else if (binnen){
     const cp = CAB[trein.type];
     camera.position.copy(voor.localToWorld(tmp.set(0, cp.y, zk + cp.z)));
     kijkDoel.copy(voor.localToWorld(tmp.set(0, cp.y - 1.9, zk + 60))); kijkNu.copy(kijkDoel); camera.lookAt(kijkNu); camera.fov = 68; camera.updateProjectionMatrix(); camKlaar = true; return;
   } else if (spel.beeld === 'volg'){
-    camDoel.copy(voor.localToWorld(tmp.set(7.2, 5.2, zk - 58))); kijkDoel.copy(voor.localToWorld(tmp.set(-1.5, 2.2, zk + 6)));   // van achteren langs de hele trein
+    camDoel.copy(voor.localToWorld(tmp.set(7.2 - 3*bijKap(spel.s - 58), nauw ? 4.4 : 5.2, zk - (nauw ? 30 : 58)))); kijkDoel.copy(voor.localToWorld(tmp.set(-1.5, 2.2, zk + 6)));   // van achteren langs de hele trein
   } else if (spel.beeld === 'kop'){
-    const sm = camera.aspect < 1; camDoel.copy(voor.localToWorld(tmp.set(7.2, sm ? 3.6 : 2.9, zk + (sm ? 24 : 15)))); kijkDoel.copy(voor.localToWorld(tmp.set(0, sm ? 1.2 : 2.3, zk - (sm ? 2 : 9))));
+    const sm = camera.aspect < 1; camDoel.copy(voor.localToWorld(tmp.set(nauw ? 4.6 : 7.2, sm ? 3.6 : 2.9, zk + (sm ? 24 : 15)))); kijkDoel.copy(voor.localToWorld(tmp.set(0, sm ? 1.2 : 2.3, zk - (sm ? 2 : 9))));
   } else {   // naast de trein, vrij van seinen, palen, bomen en perronkappen
-    const sm = camera.aspect < 1; camDoel.copy(voor.localToWorld(tmp.set(7.2, 3.35, zk + (sm ? 15 : 5)))); kijkDoel.copy(voor.localToWorld(tmp.set(sm ? .5 : 0, 2.4, zk - (sm ? 2 : 7))));
+    const sm = camera.aspect < 1; camDoel.copy(voor.localToWorld(tmp.set(nauw ? 4.8 : 7.2, 3.35, zk + (sm ? 15 : 5)))); kijkDoel.copy(voor.localToWorld(tmp.set(sm ? .5 : 0, 2.4, zk - (sm ? 2 : 7))));
   }
   const k = camKlaar ? 1 - Math.exp(-dt*5) : 1;
   // eerst met de trein mee, dan pas bijsturen: anders loopt de camera bij hoge snelheid achter
@@ -5112,16 +5192,16 @@ function reizWacht(sStop, st){   // wachtende reizigers lopen wat heen en weer o
   reizMaak(); if (!REIZ.im) return; REIZ.st = st; REIZ.L.length = 0; REIZ.sStop = sStop; if (st >= nStops()) return;
   const D = reizDeuren(); if (!D.length) return; const r = Math.random, kant = trein.delen[0].auto.worldToLocal(naast(spel.s, 3)).x < 0 ? 1 : -1, n = Math.min(Math.round(REIZ.n*.5), D.length*3);
   for (let i = 0; i < n; i++){ const d = D[i % D.length], s = sStop - d.ds + (r() - .5)*6, off = kant*(3.3 + r()*2.4), p = naast(s, off, 1.62);
-    REIZ.L.push({x:p.x, z:p.z, s, off, rij:REIZ_RIJ[REIZ.tel++ % 4], sch:.9 + r()*.14, w:r(), yaw:r()*6.28, snel:.5 + r()*.3, pad:[], t0:r()*3, doel:'wacht', zicht:true, krimp:1}); } }
+    REIZ.L.push({x:p.x, z:p.z, s, off, rij:REIZ_RIJ[REIZ.tel++ % 4], sch:.9 + r()*.14, w:r(), yaw:r()*6.28, snel:.45 + r()*.25, pad:[], t0:0, doel:'wacht', zicht:true, krimp:1}); } }
 function reizOpen(alleenIn){   // deuren open: eerst uitstappen, dan instappen
   reizMaak(); if (!REIZ.im) return; const D = reizDeuren(); if (!D.length) return; const r = Math.random, L = REIZ.L, eind = spel.g + 1 >= nStops() && !alleenIn;
   if (!alleenIn){ const n = Math.min(REIZ.n - L.length, eind ? D.length*3 : D.length*2); for (let i = 0; i < n; i++){ const d = D[(i*3 + 1) % D.length], k = d.uit++, lang = (r() < .5 ? -1 : 1)*(14 + r()*30), ver = 2.6 + r()*3.6, zij = (r() - .5)*.5;
       L.push({x:d.x - d.nx*.5, z:d.z - d.nz*.5, rij:REIZ_RIJ[REIZ.tel++ % 4], sch:.9 + r()*.14, w:r(), yaw:Math.atan2(d.nx, d.nz), snel:1.15 + r()*.35, t0:1.4 + k*.6 + r()*.3, doel:'uit', zicht:false, krimp:1,
         pad:[{x:d.x + d.nx*1.5 + d.tx*zij, z:d.z + d.nz*1.5 + d.tz*zij}, {x:d.x + d.nx*ver + d.tx*lang, z:d.z + d.nz*ver + d.tz*lang}]}); } }
   for (const p of L){ if (p.doel !== 'wacht') continue; let d = null, b = 1e9; for (const q of D){ const a = Math.hypot(q.x - p.x, q.z - p.z) + q.inn*5; if (a < b){ b = a; d = q; } } const k = d.inn++, af = Math.hypot(d.x - p.x, d.z - p.z), zij = (r() - .5)*.5;
-    p.doel = 'in'; p.t0 = 1.5 + d.uit*.6 + .4 + k*.6 + r()*.3; p.snel = clamp(af/7, 1.15 + r()*.3, 3.4); p.pad = [{x:d.x + d.nx*1.4 + d.tx*zij, z:d.z + d.nz*1.4 + d.tz*zij}, {x:d.x - d.nx*.5, z:d.z - d.nz*.5}]; } }
+    p.doel = 'in'; p.t0 = 1.5 + d.uit*.6 + .4 + k*.6 + r()*.3; p.snel = clamp(af/7, 1.15 + r()*.3, 3.4); p.pad = [{x:d.x + d.nx*1.4 + d.tx*zij, z:d.z + d.nz*1.4 + d.tz*zij}, {x:d.x - d.nx*.5, z:d.z - d.nz*.5}]; p.snel = Math.max(.12, af/(p.t0 + af/p.snel)); p.t0 = 0; } }   // rustig aanlopen in plaats van midden in een stap wachten
 const reizBezig = () => REIZ.L.some(p => p.doel === 'in' || p.doel === 'uit' && (p.t0 > 0 || p.pad.length > 1));
-function reizAf(){ for (const p of REIZ.L){ if (p.doel === 'in'){ p.doel = 'laat'; p.pad.length = 0; p.t0 = 0; } else if (p.doel === 'uit' && p.pad.length > 1) p.zicht = false, p.doel = 'weg', p.pad.length = 0; } }   // deuren dicht: wie er nog niet in is, blijft staan
+function reizAf(){ for (const p of REIZ.L){ if (p.doel === 'in'){ p.doel = 'wacht'; p.pad.length = 0; p.t0 = 0; if (p.s === undefined){ p.s = spel.s - 20; p.off = 5; } } else if (p.doel === 'uit' && p.pad.length > 1) p.zicht = false, p.doel = 'weg', p.pad.length = 0; } }   // deuren dicht: wie er nog niet in is, blijft staan
 function reizWeg(){ REIZ.L.length = 0; REIZ.st = -1; if (REIZ.im){ REIZ.im.count = 0; REIZ.sh.count = 0; } }
 const REIZ_M = new THREE.Matrix4(), REIZ_Q = new THREE.Quaternion(), REIZ_P = new THREE.Vector3(), REIZ_S = new THREE.Vector3();
 function reizUpdate(dt){
@@ -5129,7 +5209,7 @@ function reizUpdate(dt){
   if (REIZ.sStop !== undefined && Math.abs(spel.s - REIZ.sStop) > 420 && spel.v > 5){ reizWeg(); return; }
   L.forEach((p, i) => { let loopt = false;
     if (p.t0 > 0) p.t0 -= dt; else if (p.pad.length){ if (p.doel === 'uit') p.zicht = true; const d = p.pad[0], dx = d.x - p.x, dz = d.z - p.z, l = Math.hypot(dx, dz), st = p.snel*dt; loopt = true;
-      if (l <= st){ p.x = d.x; p.z = d.z; p.pad.shift(); if (!p.pad.length){ if (p.doel === 'in'){ p.zicht = false; p.doel = 'binnen'; } else if (p.doel === 'uit') p.doel = 'weg'; else if (p.doel === 'wacht') p.t0 = .6 + Math.random()*2.5; } }
+      if (l <= st){ p.x = d.x; p.z = d.z; p.pad.shift(); if (!p.pad.length){ if (p.doel === 'in'){ p.zicht = false; p.doel = 'binnen'; } else if (p.doel === 'uit') p.doel = 'weg'; } }
       else { p.x += dx/l*st; p.z += dz/l*st; p.yaw = Math.atan2(dx, dz); } }
     else if (p.doel === 'wacht'){ const q = naast(p.s + (Math.random() - .5)*5, p.off + (Math.random() - .5)*1.2, 0, REIZ_P); p.pad.push({x:q.x, z:q.z}); }
     else if (p.doel === 'weg' && p.zicht){ p.krimp -= dt*2; if (p.krimp <= 0) p.zicht = false; }
@@ -5170,7 +5250,7 @@ function update(dt){
   // tegenligger op het andere spoor
   if (spel.modus === 'rijden'){
     spel.tegenTijd -= dt;
-    if (!spel.tegenTrein && spel.tegenTijd < 0 && nabijStation(spel.s + 900) > 400){ spel.tegenTrein = {e: maakTreinstel(kies(['icm','virm','sng']), 4200 + R(10,99), false), s: spel.s + 1300, gezien:false}; }
+    if (!spel.tegenTrein && spel.tegenTijd < 0 && nabijStation(spel.s + 900) > 400 && !(FOTO && REIS.enkel.some(([a, b]) => a < spel.s + 1400 && b > spel.s - 260))){ spel.tegenTrein = {e: maakTreinstel(FOTO && REIS.kaal.some(([a, b]) => a < spel.s + 1400 && b > spel.s - 260) ? 'dsl' : kies(['icm','virm','sng']), 4200 + R(10,99), false), s: spel.s + 1300, gezien:false}; }
   }
   if (spel.tegenTrein){ const t = spel.tegenTrein; t.s -= 34*dt; plaatsEenheid(t.e, t.s, -1, SPOOR2); for (const w of t.e.wielen) w.rotation.x += 34*dt/0.46;
     if (!t.gezien && t.s - spel.s < 260){ t.gezien = true; toeter(.2, true); }
@@ -5310,7 +5390,7 @@ await testBag();
   if (!kiesReis(van, naar, r.soort || (r.ic === false ? 'spr' : 'ic'), r.g || 0, r.trein)) kiesReis(NET.opNaam.get('den haag centraal'), NET.opNaam.get('amersfoort centraal'), 'ic'); }
 zetStartKnoppen(); spel.modus = 'titel'; $('laden').hidden = true; vulStart(); $('start').hidden = false;
 requestAnimationFrame(lus);
-window.__rt = { zijSporen, baanData, bouwKlaar:() => !BOUW && kiesStuk() === null && ![...stukken.values()].some(s => s.wacht), BAAN, baanKaart, kruisVan, landDicht, update, zetKracht, GEBOUWEN, OMGLIVE, geluid:{GL, geluidAan, geluidUpdate, deurKlank, fluit, gong, goedGeluid, zachtGeluid, toeter, overwegBel, vogel, atbBel, klok(t){ proefKlok = t; }, ac:() => ac, los(){ ac = null; proefKlok = null; }}, KW, M, U, zetSfeer, streek, brugIn, BRUG, dienst:() => DIENST, sein:seinIs, kiesRol, doeActie, toeterDruk, zetHendel, zetKracht, spel, prog, GEN, renderer, THREE, M, camera, scene, NET, GEBOUWEN, reis:() => REIS, bag:() => BAG_WERKT, kiesReis, padOp, baanH, stukken, plek:() => plekNu, geenTrein:() => [trein.groep, spel.tegenTrein && spel.tegenTrein.e.groep].filter(Boolean), vraag(skill){ spel.testSkill = skill; spel.q = null; $('vraag').hidden = true; spel.ritSein = 99; stelVraag(volgendSein().id); return spel.q; }, hulp(){ spel.hulpVanaf = 0; zetHulpKnop(); toonHulp(); }, stap(sec = 1, fps = 30){ for (let i=0;i<sec*fps;i++) update(1/fps); render(); return {modus:spel.modus, s:Math.round(spel.s), kmu:Math.round(spel.v*3.6), q:spel.q && spel.q.tokens}; },
+window.__rt = { zijSporen, enkelOp, kaalOp, baanData, bouwKlaar:() => !BOUW && kiesStuk() === null && ![...stukken.values()].some(s => s.wacht), BAAN, baanKaart, kruisVan, landDicht, update, zetKracht, GEBOUWEN, OMGLIVE, geluid:{GL, geluidAan, geluidUpdate, deurKlank, fluit, gong, goedGeluid, zachtGeluid, toeter, overwegBel, vogel, atbBel, klok(t){ proefKlok = t; }, ac:() => ac, los(){ ac = null; proefKlok = null; }}, KW, M, U, zetSfeer, streek, brugIn, BRUG, dienst:() => DIENST, sein:seinIs, kiesRol, doeActie, toeterDruk, zetHendel, zetKracht, spel, prog, GEN, renderer, THREE, M, camera, scene, NET, GEBOUWEN, reis:() => REIS, bag:() => BAG_WERKT, kiesReis, padOp, baanH, stukken, plek:() => plekNu, plekProef:{PV, plekCijfer, plekStraal}, geenTrein:() => [trein.groep, spel.tegenTrein && spel.tegenTrein.e.groep].filter(Boolean), vraag(skill){ spel.testSkill = skill; spel.q = null; $('vraag').hidden = true; spel.ritSein = 99; stelVraag(volgendSein().id); return spel.q; }, hulp(){ spel.hulpVanaf = 0; zetHulpKnop(); toonHulp(); }, stap(sec = 1, fps = 30){ for (let i=0;i<sec*fps;i++) update(1/fps); render(); return {modus:spel.modus, s:Math.round(spel.s), kmu:Math.round(spel.v*3.6), q:spel.q && spel.q.tokens}; },
   antwoord(goed = true){ if (!spel.q) return null; spel.invoer = String(goed ? spel.q.ans : spel.q.ans + 1); controleer(); return spel.q; }, typ, vertrek:() => $('kInstap').click(), beeld(b){ spel.beeld = b; camKlaar = false; },
   foto(x, y, z, lx, ly, lz){ spel.vasteCam = x === undefined ? null : {x, y, z, lx, ly, lz}; update(0.02); render(); } };
 </script>

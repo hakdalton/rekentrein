@@ -1,0 +1,22 @@
+// Proef: is het beeld vrij in elke camera die de speler kan kiezen (Cabine, Achter, Schuin, Naast) en op het perron?
+//   await import('/tests/emplacement.js'); await import('/tests/camera.js'); await EM.klaar();
+//   CAM.proef(60) start op de achtergrond; CAM.uit loopt vol; CAM.slecht() geeft de plekken waar het midden niet vrij is
+//   await CAM.blad('voorhout','hillegom',5)   alle vijf camera's op een blad over het scherm heen
+const w = EM.w;
+window.CAM = { uit:[], bezig:'',
+  STAND:['volg', 'kop', 'zij', 'cabine', 'perron'],
+  // de speelstand nadoen zonder dienst: zo mag de reis hierna weer gewisseld worden
+  zet(stand, s){ const r = window.__rt; s = Math.min(s, r.reis().lengte - 6);   /* op de laatste meters neemt het spel de camera over */ r.spel.vasteCam = null; r.spel.modus = 'rijden'; r.spel.v = 0; r.spel.s = s; r.spel.g = Math.max(0, r.reis().S.findIndex(S => S > s + 1) - 1); r.spel.wisselCam = stand === 'perron'; r.beeld(stand === 'perron' ? 'cabine' : stand); r.update(.001); r.beeld(stand === 'perron' ? 'cabine' : stand); r.update(.001); },
+  // aandeel van het middendeel waar iets vlak voor de lens zit (de eigen trein telt niet mee), en van het hele beeld
+  meet(grens = 7){ const {b, h, uit} = EM.diepte(); let m = 0, n = 0, a = 0; for (let y = 0; y < h; y++) for (let x = 0; x < b; x++){ const d = uit[y*b + x], raak = d < grens; if (x > b*.3 && x < b*.7 && y > h*.25 && y < h*.7){ n++; if (raak) m++; } if (raak && y > h*.3) a++; } return {midden:+(m/n).toFixed(2), alles:+(a/b/h/.7).toFixed(2)}; },
+  klaarmaken: async s => { const r = window.__rt; r.spel.modus = 'titel'; r.spel.wisselCam = false; await EM.naar(s, 200); const k = r.reis().S.findIndex(S => Math.abs(S - s) < 200), t0 = performance.now(); let st; while (k >= 0 && !((st = r.GEBOUWEN.get(k)) && st.af) && performance.now() - t0 < 15000){ r.update(.001); await w(120); } await EM.bouw(); for (let i = 0; i < 5; i++) r.update(.01); },
+  async plek(s, grens){ await this.klaarmaken(s); const o = {}; for (const c of this.STAND){ this.zet(c, s); o[c] = this.meet(grens); } window.__rt.spel.modus = 'titel'; window.__rt.spel.wisselCam = false; return o; },
+  async blad(a, b, s, soort = 'spr', br = 341, h = 256){ const r = window.__rt; r.spel.modus = 'titel'; if (a) await EM.reis(a, b, soort); await this.klaarmaken(s); const c = document.createElement('canvas'), x = c.getContext('2d'), uit = {}; c.width = br*3; c.height = h*2;
+    this.STAND.forEach((st, i) => { this.zet(st, s); uit[st] = Object.values(this.meet()).join('/'); r.renderer.render(r.scene, r.camera); x.drawImage(document.getElementById('scene'), i%3*br, Math.floor(i/3)*h, br, h); }); r.spel.modus = 'titel'; r.spel.wisselCam = false; this.toon(c); await w(80); return JSON.stringify(uit); },
+  toon(c){ let im = document.getElementById('__im'); if (!im){ im = document.createElement('img'); im.id = '__im'; im.style.cssText = 'position:fixed;left:0;top:0;width:100%;z-index:99999'; document.body.append(im); } im.hidden = !c; if (c) im.src = c.toDataURL('image/jpeg', .9); },
+  // steekproef: vertrek (s = 0) en aankomst (laatste stop) van een reis tussen buren, elk station een keer als begin en een keer als eind
+  async proef(n = 60, zaad = 11, vast = ['voorhout', 'nijmegen lent', 'schiedam centrum', 'haarlem', 'amsterdam centraal', 'rotterdam centraal', 'zwolle', 'utrecht centraal', 'den haag centraal', 'leiden centraal']){ const r = window.__rt, L = r.NET.ST; this.uit = []; this.klaar = false; let a = zaad; const rnd = () => (a = (a*16807) % 2147483647)/2147483647, doe = vast.map(x => r.NET.opNaam.get(x)); while (doe.length < n){ const x = L[Math.floor(rnd()*L.length)]; if (!doe.includes(x)) doe.push(x); }
+    for (const x of doe){ this.bezig = x.naam; for (const y of L.filter(q => q !== x).sort((p, q) => Math.hypot(p.x - x.x, p.y - x.y) - Math.hypot(q.x - x.x, q.y - x.y)).slice(0, 6)){ r.spel.modus = 'titel'; if (!r.kiesReis(x, y, 'spr')) continue; await w(300); this.uit.push({naam:x.naam, wat:'vertrek', ...await this.plek(r.reis().S[0])}); if (r.kiesReis(y, x, 'spr')){ await w(300); const S = r.reis().S; this.uit.push({naam:x.naam, wat:'aankomst', ...await this.plek(S[S.length - 1])}); } break; } }
+    this.klaar = true; return this.uit.length; },
+  slecht(g = .06, a = .3){ return this.uit.flatMap(u => this.STAND.filter(c => u[c].midden > g || u[c].alles > a).map(c => `${u.naam} ${u.wat} ${c} ${u[c].midden}/${u[c].alles}`)); },
+};
